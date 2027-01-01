@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Award,
   CheckCircle2,
@@ -20,7 +20,7 @@ import {
   DOCTOR_TRUE_FALSE,
 } from '../data/doctorExamData';
 import { DoctorProgress } from '../types';
-import { playClick, playError, playFlip, playSuccess } from '../utils/audio';
+import { playClick, playFlip, playSuccess, triggerWrongFeedback } from '../utils/audio';
 import { MasteryRing } from './MasteryRing';
 import { TiltCard } from './TiltCard';
 
@@ -74,6 +74,27 @@ export function DoctorsExamView({
   const [showOptTrans, setShowOptTrans] = useState<boolean>(false);
   const [simRecords, setSimRecords] = useState<number>(50000);
   const [simKbPerRecord, setSimKbPerRecord] = useState<number>(2);
+  const [shakingId, setShakingId] = useState<string | null>(null);
+  const shakeTimerRef = useRef<number | null>(null);
+
+  const triggerCardShake = (id: string) => {
+    if (shakeTimerRef.current) {
+      window.clearTimeout(shakeTimerRef.current);
+    }
+    setShakingId(null);
+    window.requestAnimationFrame(() => {
+      setShakingId(id);
+      shakeTimerRef.current = window.setTimeout(() => {
+        setShakingId((curr) => (curr === id ? null : curr));
+      }, 560);
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (shakeTimerRef.current) window.clearTimeout(shakeTimerRef.current);
+    };
+  }, []);
 
   const stats = calculateDoctorMastery(progress);
 
@@ -130,8 +151,12 @@ export function DoctorsExamView({
   };
 
   const handleSelectMcq = (id: string, key: 'a' | 'b' | 'c' | 'd', correctKey: 'a' | 'b' | 'c' | 'd') => {
-    if (key === correctKey) playSuccess();
-    else playError();
+    if (key === correctKey) {
+      playSuccess();
+    } else {
+      triggerWrongFeedback();
+      triggerCardShake(id);
+    }
     onUpdateProgress((prev) => {
       const next = { ...prev, mcq: { ...prev.mcq, [id]: key } };
       if (key === correctKey && calculateDoctorMastery(next).percent === 100) onCelebrate();
@@ -144,8 +169,12 @@ export function DoctorsExamView({
     const isCorrect =
       normalized.length > 0 &&
       aliases.some((alias) => normalized === alias.toLowerCase() || normalized.includes(alias.toLowerCase()));
-    if (isCorrect) playSuccess();
-    else playError();
+    if (isCorrect) {
+      playSuccess();
+    } else {
+      triggerWrongFeedback();
+      triggerCardShake(id);
+    }
     onUpdateProgress((prev) => {
       const next = {
         ...prev,
@@ -187,8 +216,12 @@ export function DoctorsExamView({
       actualIsTrue ||
       requiredKeywords.some((kw) => lower.includes(kw.toLowerCase()) || correctionText.includes(kw));
     const isCorrect = boolOk && (actualIsTrue || hasReason);
-    if (isCorrect) playSuccess();
-    else playError();
+    if (isCorrect) {
+      playSuccess();
+    } else {
+      triggerWrongFeedback();
+      triggerCardShake(id);
+    }
     onUpdateProgress((prev) => {
       const next = {
         ...prev,
@@ -205,8 +238,12 @@ export function DoctorsExamView({
   const checkAppliedPart1 = () => {
     const num = parseFloat(progress.applied.part1Input.replace(/[^\d.]/g, ''));
     const ok = Number.isFinite(num) && num >= 9.7 && num <= 9.85;
-    if (ok) playSuccess();
-    else playError();
+    if (ok) {
+      playSuccess();
+    } else {
+      triggerWrongFeedback();
+      triggerCardShake('applied-1');
+    }
     onUpdateProgress((prev) => {
       const next = { ...prev, applied: { ...prev.applied, part1Correct: ok } };
       if (ok && calculateDoctorMastery(next).percent === 100) onCelebrate();
@@ -217,8 +254,12 @@ export function DoctorsExamView({
   const checkAppliedPart2 = () => {
     const num = parseFloat(progress.applied.part2Input.replace(/[^\d.]/g, ''));
     const ok = Number.isFinite(num) && num >= 0.93 && num <= 0.98;
-    if (ok) playSuccess();
-    else playError();
+    if (ok) {
+      playSuccess();
+    } else {
+      triggerWrongFeedback();
+      triggerCardShake('applied-2');
+    }
     onUpdateProgress((prev) => {
       const next = { ...prev, applied: { ...prev.applied, part2Correct: ok } };
       if (ok && calculateDoctorMastery(next).percent === 100) onCelebrate();
@@ -235,8 +276,12 @@ export function DoctorsExamView({
       txt.includes('رقم العميل') ||
       txt.includes('معرف') ||
       txt.includes('مُعرّف');
-    if (ok) playSuccess();
-    else playError();
+    if (ok) {
+      playSuccess();
+    } else {
+      triggerWrongFeedback();
+      triggerCardShake('applied-3');
+    }
     onUpdateProgress((prev) => {
       const next = {
         ...prev,
@@ -502,7 +547,12 @@ export function DoctorsExamView({
             const hintOpen = !!openHints[q.id];
 
             return (
-              <div key={q.id} className="surface-panel rounded-2xl p-5 space-y-4">
+              <div
+                key={q.id}
+                className={`surface-panel rounded-2xl p-5 space-y-4 transition-colors ${
+                  shakingId === q.id ? 'animate-wrong-shake border-rose-500! dark:border-rose-500!' : ''
+                }`}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-1.5 flex-1">
                     <span className="text-xs font-mono-tabular font-bold text-indigo-600 dark:text-cyan-400">
@@ -610,7 +660,12 @@ export function DoctorsExamView({
             const entry = progress.completions[item.id] || { value: '', correct: false, revealed: false };
             const hintOpen = !!openHints[item.id];
             return (
-              <div key={item.id} className="surface-panel rounded-2xl p-5 space-y-3.5">
+              <div
+                key={item.id}
+                className={`surface-panel rounded-2xl p-5 space-y-3.5 transition-colors ${
+                  shakingId === item.id ? 'animate-wrong-shake border-rose-500! dark:border-rose-500!' : ''
+                }`}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-1.5 flex-1">
                     <p dir="ltr" className="text-base font-extrabold text-slate-900 dark:text-white text-left">
@@ -716,7 +771,12 @@ export function DoctorsExamView({
               isCorrect: false,
             };
             return (
-              <div key={item.id} className="surface-panel rounded-2xl p-5 space-y-3.5">
+              <div
+                key={item.id}
+                className={`surface-panel rounded-2xl p-5 space-y-3.5 transition-colors ${
+                  shakingId === item.id ? 'animate-wrong-shake border-rose-500! dark:border-rose-500!' : ''
+                }`}
+              >
                 <div className="space-y-1.5">
                   <div dir="ltr" className="text-base font-extrabold text-slate-900 dark:text-white text-left">
                     {item.number}. {item.statement.en}
@@ -842,7 +902,11 @@ export function DoctorsExamView({
 
           <div className="grid lg:grid-cols-3 gap-4">
             {/* (i) */}
-            <div className="rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+            <div
+              className={`rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-4 space-y-3 transition-colors ${
+                shakingId === 'applied-1' ? 'animate-wrong-shake border-rose-500! dark:border-rose-500!' : ''
+              }`}
+            >
               <div className="flex justify-between items-center text-xs font-bold">
                 <span className="text-indigo-600 dark:text-cyan-400">المطلوب (1): الحجم بـ MB</span>
                 {progress.applied.part1Correct && (
@@ -883,7 +947,11 @@ export function DoctorsExamView({
             </div>
 
             {/* (ii) */}
-            <div className="rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+            <div
+              className={`rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-4 space-y-3 transition-colors ${
+                shakingId === 'applied-2' ? 'animate-wrong-shake border-rose-500! dark:border-rose-500!' : ''
+              }`}
+            >
               <div className="flex justify-between items-center text-xs font-bold">
                 <span className="text-indigo-600 dark:text-cyan-400">المطلوب (2): الحجم بـ GB</span>
                 {progress.applied.part2Correct && (
@@ -924,7 +992,11 @@ export function DoctorsExamView({
             </div>
 
             {/* (iii) */}
-            <div className="rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+            <div
+              className={`rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-4 space-y-3 transition-colors ${
+                shakingId === 'applied-3' ? 'animate-wrong-shake border-rose-500! dark:border-rose-500!' : ''
+              }`}
+            >
               <div className="flex justify-between items-center text-xs font-bold">
                 <span className="text-indigo-600 dark:text-cyan-400 inline-flex items-center gap-1">
                   <KeyRound className="w-3.5 h-3.5" /> المطلوب (3): المفتاح الأساسي

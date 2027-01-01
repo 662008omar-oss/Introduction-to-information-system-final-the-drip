@@ -82,27 +82,58 @@ export function playSuccess() {
   });
 }
 
+export function triggerVibration() {
+  if (typeof navigator === 'undefined') return;
+  try {
+    if (typeof navigator.vibrate === 'function') {
+      navigator.vibrate([120, 60, 120]);
+    }
+  } catch {
+    // Ignore unsupported or blocked vibration API calls
+  }
+}
+
 export function playError() {
   const ctx = getContext();
   if (!ctx) return;
   const now = ctx.currentTime;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = 'sawtooth';
+
   const filter = ctx.createBiquadFilter();
   filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(420, now);
+  filter.frequency.setValueAtTime(680, now);
+  filter.frequency.exponentialRampToValueAtTime(280, now + 0.24);
 
-  osc.frequency.setValueAtTime(165, now);
-  osc.frequency.exponentialRampToValueAtTime(110, now + 0.16);
-  gain.gain.setValueAtTime(0.05, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+  const masterGain = ctx.createGain();
+  masterGain.gain.setValueAtTime(0.001, now);
+  masterGain.gain.linearRampToValueAtTime(0.095, now + 0.012);
+  masterGain.gain.setValueAtTime(0.085, now + 0.14);
+  masterGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
 
-  osc.connect(filter);
-  filter.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(now);
-  osc.stop(now + 0.19);
+  // Dual slightly detuned sawtooth/square oscillators for a crisp buzzer tone
+  const osc1 = ctx.createOscillator();
+  osc1.type = 'sawtooth';
+  osc1.frequency.setValueAtTime(160, now);
+  osc1.frequency.linearRampToValueAtTime(132, now + 0.24);
+
+  const osc2 = ctx.createOscillator();
+  osc2.type = 'square';
+  osc2.frequency.setValueAtTime(152, now);
+  osc2.frequency.linearRampToValueAtTime(124, now + 0.24);
+
+  osc1.connect(filter);
+  osc2.connect(filter);
+  filter.connect(masterGain);
+  masterGain.connect(ctx.destination);
+
+  osc1.start(now);
+  osc2.start(now);
+  osc1.stop(now + 0.27);
+  osc2.stop(now + 0.27);
+}
+
+export function triggerWrongFeedback() {
+  triggerVibration();
+  playError();
 }
 
 export function playCelebration() {

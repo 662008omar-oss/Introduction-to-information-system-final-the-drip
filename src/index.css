@@ -217,6 +217,44 @@ input[type='range'].spatial-slider::-moz-range-thumb {
   box-shadow: 0 2px 8px rgba(99, 102, 241, 0.45);
 }
 
+/* Wrong Answer Shake & Red Border Flash */
+@keyframes wrongShake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  15% {
+    transform: translateX(-8px);
+  }
+  32% {
+    transform: translateX(8px);
+  }
+  50% {
+    transform: translateX(-6px);
+  }
+  68% {
+    transform: translateX(6px);
+  }
+  84% {
+    transform: translateX(-3px);
+  }
+}
+
+@keyframes wrongBorderFlash {
+  0% {
+    box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.9), 0 0 24px rgba(244, 63, 94, 0.35);
+  }
+  65% {
+    box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.72), 0 0 18px rgba(244, 63, 94, 0.2);
+  }
+  100% {
+    box-shadow: 0 0 0 0px rgba(244, 63, 94, 0), 0 0 0 rgba(244, 63, 94, 0);
+  }
+}
+
+.animate-wrong-shake {
+  animation: wrongShake 0.46s cubic-bezier(0.36, 0.07, 0.19, 0.97) both, wrongBorderFlash 0.56s ease-out both;
+}
+
 /* Reduced Motion Guardrail */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -227,6 +265,9 @@ input[type='range'].spatial-slider::-moz-range-thumb {
   .animate-view-enter {
     animation: none !important;
     transition: none !important;
+  }
+  .animate-wrong-shake {
+    animation: wrongBorderFlash 0.56s ease-out both !important;
   }
   .flip-card-inner.is-flipped {
     transform: rotateY(180deg);

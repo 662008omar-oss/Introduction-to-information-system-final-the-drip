@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   CheckCircle2,
@@ -28,7 +28,7 @@ import {
   BankViewMode,
   QuestionType,
 } from '../types';
-import { playClick, playError, playFlip, playSuccess } from '../utils/audio';
+import { playClick, playFlip, playSuccess, triggerWrongFeedback } from '../utils/audio';
 import { MasteryRing } from './MasteryRing';
 import { TiltCard } from './TiltCard';
 
@@ -100,6 +100,29 @@ export function QuestionBankView({
   // Flashcard state
   const [cardFlipped, setCardFlipped] = useState(false);
   const [shuffledOrder, setShuffledOrder] = useState<string[] | null>(null);
+
+  // Wrong answer shake + red border flash state
+  const [shakingCardId, setShakingCardId] = useState<string | null>(null);
+  const shakeTimerRef = useRef<number | null>(null);
+
+  const triggerCardShake = (id: string) => {
+    if (shakeTimerRef.current) {
+      window.clearTimeout(shakeTimerRef.current);
+    }
+    setShakingCardId(null);
+    window.requestAnimationFrame(() => {
+      setShakingCardId(id);
+      shakeTimerRef.current = window.setTimeout(() => {
+        setShakingCardId((curr) => (curr === id ? null : curr));
+      }, 560);
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (shakeTimerRef.current) window.clearTimeout(shakeTimerRef.current);
+    };
+  }, []);
 
   const bookmarkSet = useMemo(() => new Set(progress.bookmarkedIds), [progress.bookmarkedIds]);
   const masteredSet = useMemo(() => new Set(progress.masteredIds), [progress.masteredIds]);
@@ -247,8 +270,12 @@ export function QuestionBankView({
   const handleSelectMcq = (q: BankQuestion, key: 'a' | 'b' | 'c' | 'd') => {
     const isCorrect = key === q.correctOption;
     if (mode === 'practice') {
-      if (isCorrect) playSuccess();
-      else playError();
+      if (isCorrect) {
+        playSuccess();
+      } else {
+        triggerWrongFeedback();
+        triggerCardShake(q.id);
+      }
     } else {
       playClick();
     }
@@ -271,8 +298,12 @@ export function QuestionBankView({
   const handleSelectTf = (q: BankQuestion, val: boolean) => {
     const isCorrect = val === q.correctBoolean;
     if (mode === 'practice') {
-      if (isCorrect) playSuccess();
-      else playError();
+      if (isCorrect) {
+        playSuccess();
+      } else {
+        triggerWrongFeedback();
+        triggerCardShake(q.id);
+      }
     } else {
       playClick();
     }
@@ -820,7 +851,13 @@ export function QuestionBankView({
               </div>
             ) : currentQ ? (
               /* ENGLISH-FIRST EXAM QUESTION CARD WITH ARABIC TRANSLATION BOXES */
-              <TiltCard maxTilt={2.2} className="surface-panel-solid rounded-3xl p-5 sm:p-8 shadow-xl space-y-6">
+              <div className={`rounded-3xl ${shakingCardId === currentQ.id ? 'animate-wrong-shake' : ''}`}>
+              <TiltCard
+                maxTilt={2.2}
+                className={`surface-panel-solid rounded-3xl p-5 sm:p-8 shadow-xl space-y-6 transition-colors ${
+                  shakingCardId === currentQ.id ? 'border-rose-500! dark:border-rose-500!' : ''
+                }`}
+              >
                 {/* Question Card Header */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 dark:border-slate-800/80 pb-4">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
@@ -1116,6 +1153,7 @@ export function QuestionBankView({
                   );
                 })()}
               </TiltCard>
+              </div>
             ) : null}
 
             {/* BOTTOM NAVIGATION: السابق / العداد / التالي */}
