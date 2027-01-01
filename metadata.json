@@ -1,0 +1,6 @@
+{
+  "name": "Information Systems Exam Command Center",
+  "description": "Bilingual English/Arabic 3D study platform and exam command center for Information Systems (نظم المعلومات), featuring Doctor's Priority Exam questions and the complete Lectures 1-9 Question Bank.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
