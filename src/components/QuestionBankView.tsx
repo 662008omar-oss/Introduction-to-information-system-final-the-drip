@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
-  BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -10,14 +9,15 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Grid3X3,
   Layers,
+  Maximize2,
+  Minimize2,
   Play,
   RotateCcw,
   RotateCw,
-  Search,
+  Send,
   Shuffle,
-  Target,
-  Trash2,
   XCircle,
 } from 'lucide-react';
 import { ALL_BANK_QUESTIONS, LECTURES_META } from '../data/questionBankData';
@@ -25,15 +25,13 @@ import {
   BankProgress,
   BankQuestion,
   BankViewMode,
-  LanguageMode,
   QuestionType,
 } from '../types';
 import { playClick, playError, playFlip, playSuccess } from '../utils/audio';
-import { BilingualTextView } from './BilingualTextView';
 import { MasteryRing } from './MasteryRing';
+import { TiltCard } from './TiltCard';
 
 interface QuestionBankViewProps {
-  lang: LanguageMode;
   progress: BankProgress;
   selectedLecture: number | 'all';
   onSelectLecture: (lec: number | 'all') => void;
@@ -41,19 +39,23 @@ interface QuestionBankViewProps {
   onClearFocusQuestion: () => void;
   onUpdateProgress: (updater: (prev: BankProgress) => BankProgress) => void;
   onExportJson: () => void;
-  onResetAll: () => void;
   onOpenPdf: () => void;
   onCelebrate: () => void;
 }
 
-type StatusFilter = 'all' | 'bookmarked' | 'weak_unseen';
+const TYPE_OPTIONS: { id: 'all' | QuestionType; label: string }[] = [
+  { id: 'all', label: 'الكل' },
+  { id: 'mcq', label: 'اختيار من متعدد' },
+  { id: 'tf', label: 'صح وخطأ' },
+  { id: 'short', label: 'قصير' },
+  { id: 'essay', label: 'مقالي' },
+];
 
-const TYPE_LABELS: Record<'all' | QuestionType, { en: string; ar: string }> = {
-  all: { en: 'All Types', ar: 'الكل' },
-  mcq: { en: 'MCQ', ar: 'اختيار من متعدد' },
-  tf: { en: 'True/False', ar: 'صح/خطأ' },
-  short: { en: 'Short Answer', ar: 'أسئلة قصيرة' },
-  essay: { en: 'Essay/Applied', ar: 'مقالي/تطبيقي' },
+const AR_LETTER: Record<'a' | 'b' | 'c' | 'd', string> = {
+  a: 'A',
+  b: 'B',
+  c: 'C',
+  d: 'D',
 };
 
 function formatClock(totalSeconds: number) {
@@ -63,7 +65,6 @@ function formatClock(totalSeconds: number) {
 }
 
 export function QuestionBankView({
-  lang,
   progress,
   selectedLecture,
   onSelectLecture,
@@ -71,54 +72,71 @@ export function QuestionBankView({
   onClearFocusQuestion,
   onUpdateProgress,
   onExportJson,
-  onResetAll,
   onOpenPdf,
   onCelebrate,
 }: QuestionBankViewProps) {
-  const [mode, setMode] = useState<BankViewMode>('study');
+  const [mode, setMode] = useState<BankViewMode>('practice');
   const [typeFilter, setTypeFilter] = useState<'all' | QuestionType>('all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
+  const [examHallMode, setExamHallMode] = useState(false);
+  const [showMap, setShowMap] = useState(true);
+
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [draftTexts, setDraftTexts] = useState<Record<string, string>>({});
+  const [submittedResult, setSubmittedResult] = useState<boolean>(false);
+
+  // Exam timer state
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(45 * 60);
+  const [examMinutes, setExamMinutes] = useState(45);
 
   // Flashcard state
-  const [cardIndex, setCardIndex] = useState(0);
   const [cardFlipped, setCardFlipped] = useState(false);
-  const [shuffledIds, setShuffledIds] = useState<string[] | null>(null);
+  const [shuffledOrder, setShuffledOrder] = useState<string[] | null>(null);
 
-  // Timed Exam state
-  const [examConfigCount, setExamConfigCount] = useState<number>(15);
-  const [examConfigMinutes, setExamConfigMinutes] = useState<number>(15);
-  const [examScope, setExamScope] = useState<'filtered' | 'all'>('filtered');
-  const [examActive, setExamActive] = useState(false);
-  const [examSubmitted, setExamSubmitted] = useState(false);
-  const [examQuestions, setExamQuestions] = useState<BankQuestion[]>([]);
-  const [examAnswers, setExamAnswers] = useState<Record<string, string | boolean>>({});
-  const [examSelfGrade, setExamSelfGrade] = useState<Record<string, boolean>>({});
-  const [secondsLeft, setSecondsLeft] = useState(0);
+  const bookmarkSet = useMemo(() => new Set(progress.bookmarkedIds), [progress.bookmarkedIds]);
+  const masteredSet = useMemo(() => new Set(progress.masteredIds), [progress.masteredIds]);
+  const revealedSet = useMemo(() => new Set(progress.revealedIds), [progress.revealedIds]);
 
-  // Scroll to focused question from Command Palette
+  const filteredQuestions = useMemo(() => {
+    const base = ALL_BANK_QUESTIONS.filter((item) => {
+      if (selectedLecture !== 'all' && item.lecture !== selectedLecture) return false;
+      if (typeFilter !== 'all' && item.type !== typeFilter) return false;
+      if (bookmarkedOnly && !bookmarkSet.has(item.id)) return false;
+      return true;
+    });
+    if (!shuffledOrder || mode !== 'flashcard') return base;
+    const map = new Map(base.map((q) => [q.id, q]));
+    return shuffledOrder.map((id) => map.get(id)).filter((q): q is BankQuestion => !!q);
+  }, [selectedLecture, typeFilter, bookmarkedOnly, bookmarkSet, shuffledOrder, mode]);
+
+  // Reset index when filter changes
+  useEffect(() => {
+    setCurrentIndex(0);
+    setCardFlipped(false);
+    setShuffledOrder(null);
+  }, [selectedLecture, typeFilter, bookmarkedOnly]);
+
+  // Jump to focused question from search
   useEffect(() => {
     if (!focusQuestionId) return;
-    setMode('study');
+    setMode('practice');
     setTypeFilter('all');
-    setStatusFilter('all');
-    setSearchQuery('');
-    const timer = window.setTimeout(() => {
-      const el = document.getElementById(`bank-q-${focusQuestionId}`);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-      onClearFocusQuestion();
-    }, 120);
-    return () => window.clearTimeout(timer);
-  }, [focusQuestionId, onClearFocusQuestion]);
+    setBookmarkedOnly(false);
+    onSelectLecture('all');
+    const idx = ALL_BANK_QUESTIONS.findIndex((q) => q.id === focusQuestionId);
+    if (idx >= 0) {
+      setCurrentIndex(idx);
+    }
+    onClearFocusQuestion();
+  }, [focusQuestionId, onClearFocusQuestion, onSelectLecture]);
 
-  // Countdown timer for Timed Exam
+  // Countdown timer for exam mode
   useEffect(() => {
-    if (!examActive || examSubmitted) return;
+    if (mode !== 'exam' || !timerRunning || submittedResult) return;
     if (secondsLeft <= 0) {
-      setExamSubmitted(true);
+      setTimerRunning(false);
+      setSubmittedResult(true);
       onCelebrate();
       return;
     }
@@ -126,99 +144,144 @@ export function QuestionBankView({
       setSecondsLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [examActive, examSubmitted, secondsLeft, onCelebrate]);
+  }, [mode, timerRunning, secondsLeft, submittedResult, onCelebrate]);
 
-  const masteredSet = useMemo(() => new Set(progress.masteredIds), [progress.masteredIds]);
-  const weakSet = useMemo(() => new Set(progress.weakIds), [progress.weakIds]);
-  const bookmarkSet = useMemo(() => new Set(progress.bookmarkedIds), [progress.bookmarkedIds]);
-  const revealedSet = useMemo(() => new Set(progress.revealedIds), [progress.revealedIds]);
+  const safeIndex = filteredQuestions.length > 0 ? Math.min(currentIndex, filteredQuestions.length - 1) : 0;
+  const currentQ = filteredQuestions[safeIndex];
 
-  const totalMastered = progress.masteredIds.length;
-  const overallPercent = Math.round((totalMastered / ALL_BANK_QUESTIONS.length) * 100);
-
-  const filteredQuestions = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return ALL_BANK_QUESTIONS.filter((item) => {
-      if (selectedLecture !== 'all' && item.lecture !== selectedLecture) return false;
-      if (typeFilter !== 'all' && item.type !== typeFilter) return false;
-      if (statusFilter === 'bookmarked' && !bookmarkSet.has(item.id)) return false;
-      if (statusFilter === 'weak_unseen' && masteredSet.has(item.id) && !weakSet.has(item.id)) {
-        return false;
-      }
-      if (q) {
-        const hay =
-          `${item.id} ${item.prompt.en} ${item.prompt.ar} ${item.answer.en} ${item.answer.ar}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [selectedLecture, typeFilter, statusFilter, searchQuery, bookmarkSet, masteredSet, weakSet]);
-
-  // Deck ordering for Flashcard mode
-  const deckQuestions = useMemo(() => {
-    if (!shuffledIds) return filteredQuestions;
-    const map = new Map(filteredQuestions.map((q) => [q.id, q]));
-    return shuffledIds.map((id) => map.get(id)).filter((q): q is BankQuestion => !!q);
-  }, [filteredQuestions, shuffledIds]);
-
+  // Keyboard shortcuts
   useEffect(() => {
-    setCardIndex(0);
-    setCardFlipped(false);
-    setShuffledIds(null);
-  }, [selectedLecture, typeFilter, statusFilter, searchQuery]);
-
-  // Keyboard shortcuts for Flashcard mode
-  useEffect(() => {
-    if (mode !== 'flashcard' || deckQuestions.length === 0) return;
+    if (filteredQuestions.length === 0) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
-      if (e.key === ' ') {
+      if (mode === 'flashcard' && e.key === ' ') {
         e.preventDefault();
         playFlip();
         setCardFlipped((f) => !f);
+      } else if (e.key === 'ArrowLeft') {
+        // In RTL, ArrowLeft moves to next
+        playClick();
+        setCardFlipped(false);
+        setCurrentIndex((i) => Math.min(filteredQuestions.length - 1, i + 1));
       } else if (e.key === 'ArrowRight') {
         playClick();
         setCardFlipped(false);
-        setCardIndex((i) => (i + 1) % deckQuestions.length);
-      } else if (e.key === 'ArrowLeft') {
-        playClick();
-        setCardFlipped(false);
-        setCardIndex((i) => (i - 1 + deckQuestions.length) % deckQuestions.length);
-      } else if (e.key.toLowerCase() === 'm') {
-        const q = deckQuestions[cardIndex];
-        if (q) toggleMastered(q.id);
-      } else if (e.key.toLowerCase() === 'b') {
-        const q = deckQuestions[cardIndex];
-        if (q) toggleBookmark(q.id);
+        setCurrentIndex((i) => Math.max(0, i - 1));
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, deckQuestions, cardIndex]);
+  }, [filteredQuestions.length, mode]);
 
-  const toggleMastered = (id: string) => {
-    const isNowMastered = !masteredSet.has(id);
-    if (isNowMastered) playSuccess();
-    else playClick();
-    onUpdateProgress((prev) => {
-      const nextMastered = isNowMastered
-        ? Array.from(new Set([...prev.masteredIds, id]))
-        : prev.masteredIds.filter((x) => x !== id);
-      const nextWeak = isNowMastered ? prev.weakIds.filter((x) => x !== id) : prev.weakIds;
-      return { ...prev, masteredIds: nextMastered, weakIds: nextWeak };
-    });
+  const getQuestionStatus = (q: BankQuestion): 'correct' | 'wrong' | 'answered' | 'unseen' => {
+    if (q.type === 'mcq') {
+      const picked = progress.mcqAnswers[q.id];
+      if (!picked) return 'unseen';
+      if (mode === 'exam' && !submittedResult) return 'answered';
+      return picked === q.correctOption ? 'correct' : 'wrong';
+    }
+    if (q.type === 'tf') {
+      const picked = progress.tfAnswers[q.id];
+      if (picked === undefined) return 'unseen';
+      if (mode === 'exam' && !submittedResult) return 'answered';
+      return picked === q.correctBoolean ? 'correct' : 'wrong';
+    }
+    if (masteredSet.has(q.id)) return 'correct';
+    if (revealedSet.has(q.id) || (draftTexts[q.id] || '').trim().length > 0) return 'answered';
+    return 'unseen';
   };
 
-  const toggleWeak = (id: string) => {
-    const isNowWeak = !weakSet.has(id);
-    playClick();
+  // Answered count & score stats over current filtered questions
+  const summaryStats = useMemo(() => {
+    let answered = 0;
+    let correct = 0;
+    let wrong = 0;
+    const byLecture: Record<number, { total: number; answered: number; correct: number }> = {};
+
+    filteredQuestions.forEach((q) => {
+      if (!byLecture[q.lecture]) byLecture[q.lecture] = { total: 0, answered: 0, correct: 0 };
+      byLecture[q.lecture].total += 1;
+
+      const isMcqAns = q.type === 'mcq' && !!progress.mcqAnswers[q.id];
+      const isTfAns = q.type === 'tf' && progress.tfAnswers[q.id] !== undefined;
+      const isWrittenAns =
+        (q.type === 'short' || q.type === 'essay') &&
+        (masteredSet.has(q.id) || revealedSet.has(q.id) || (draftTexts[q.id] || '').trim().length > 0);
+
+      if (isMcqAns || isTfAns || isWrittenAns) {
+        answered += 1;
+        byLecture[q.lecture].answered += 1;
+      }
+
+      if (
+        (q.type === 'mcq' && progress.mcqAnswers[q.id] === q.correctOption) ||
+        (q.type === 'tf' && progress.tfAnswers[q.id] === q.correctBoolean) ||
+        ((q.type === 'short' || q.type === 'essay') && masteredSet.has(q.id))
+      ) {
+        correct += 1;
+        byLecture[q.lecture].correct += 1;
+      } else if (isMcqAns || isTfAns) {
+        wrong += 1;
+      }
+    });
+
+    const total = filteredQuestions.length;
+    return {
+      answered,
+      correct,
+      wrong,
+      total,
+      percent: total > 0 ? Math.round((correct / total) * 100) : 0,
+      byLecture,
+    };
+  }, [filteredQuestions, progress.mcqAnswers, progress.tfAnswers, masteredSet, revealedSet, draftTexts]);
+
+  const handleSelectMcq = (q: BankQuestion, key: 'a' | 'b' | 'c' | 'd') => {
+    const isCorrect = key === q.correctOption;
+    if (mode === 'practice') {
+      if (isCorrect) playSuccess();
+      else playError();
+    } else {
+      playClick();
+    }
     onUpdateProgress((prev) => ({
       ...prev,
-      weakIds: isNowWeak
-        ? Array.from(new Set([...prev.weakIds, id]))
-        : prev.weakIds.filter((x) => x !== id),
-      masteredIds: isNowWeak ? prev.masteredIds.filter((x) => x !== id) : prev.masteredIds,
+      mcqAnswers: { ...prev.mcqAnswers, [q.id]: key },
+      masteredIds: isCorrect
+        ? Array.from(new Set([...prev.masteredIds, q.id]))
+        : prev.masteredIds.filter((x) => x !== q.id),
+      weakIds: isCorrect
+        ? prev.weakIds.filter((x) => x !== q.id)
+        : Array.from(new Set([...prev.weakIds, q.id])),
+      revealedIds:
+        mode === 'practice'
+          ? Array.from(new Set([...prev.revealedIds, q.id]))
+          : prev.revealedIds,
+    }));
+  };
+
+  const handleSelectTf = (q: BankQuestion, val: boolean) => {
+    const isCorrect = val === q.correctBoolean;
+    if (mode === 'practice') {
+      if (isCorrect) playSuccess();
+      else playError();
+    } else {
+      playClick();
+    }
+    onUpdateProgress((prev) => ({
+      ...prev,
+      tfAnswers: { ...prev.tfAnswers, [q.id]: val },
+      masteredIds: isCorrect
+        ? Array.from(new Set([...prev.masteredIds, q.id]))
+        : prev.masteredIds.filter((x) => x !== q.id),
+      weakIds: isCorrect
+        ? prev.weakIds.filter((x) => x !== q.id)
+        : Array.from(new Set([...prev.weakIds, q.id])),
+      revealedIds:
+        mode === 'practice'
+          ? Array.from(new Set([...prev.revealedIds, q.id]))
+          : prev.revealedIds,
     }));
   };
 
@@ -232,6 +295,19 @@ export function QuestionBankView({
     }));
   };
 
+  const toggleMastered = (id: string) => {
+    const nowMastered = !masteredSet.has(id);
+    if (nowMastered) playSuccess();
+    else playClick();
+    onUpdateProgress((prev) => ({
+      ...prev,
+      masteredIds: nowMastered
+        ? Array.from(new Set([...prev.masteredIds, id]))
+        : prev.masteredIds.filter((x) => x !== id),
+      weakIds: nowMastered ? prev.weakIds.filter((x) => x !== id) : prev.weakIds,
+    }));
+  };
+
   const toggleReveal = (id: string) => {
     playFlip();
     onUpdateProgress((prev) => ({
@@ -242,1098 +318,807 @@ export function QuestionBankView({
     }));
   };
 
-  const handleStudyMcq = (q: BankQuestion, key: 'a' | 'b' | 'c' | 'd') => {
-    const correct = key === q.correctOption;
-    if (correct) playSuccess();
-    else playError();
-    onUpdateProgress((prev) => ({
-      ...prev,
-      mcqAnswers: { ...prev.mcqAnswers, [q.id]: key },
-      masteredIds: correct
-        ? Array.from(new Set([...prev.masteredIds, q.id]))
-        : prev.masteredIds,
-      weakIds: correct
-        ? prev.weakIds.filter((x) => x !== q.id)
-        : Array.from(new Set([...prev.weakIds, q.id])),
-      revealedIds: Array.from(new Set([...prev.revealedIds, q.id])),
-    }));
-  };
-
-  const handleStudyTf = (q: BankQuestion, val: boolean) => {
-    const correct = val === q.correctBoolean;
-    if (correct) playSuccess();
-    else playError();
-    onUpdateProgress((prev) => ({
-      ...prev,
-      tfAnswers: { ...prev.tfAnswers, [q.id]: val },
-      masteredIds: correct
-        ? Array.from(new Set([...prev.masteredIds, q.id]))
-        : prev.masteredIds,
-      weakIds: correct
-        ? prev.weakIds.filter((x) => x !== q.id)
-        : Array.from(new Set([...prev.weakIds, q.id])),
-      revealedIds: Array.from(new Set([...prev.revealedIds, q.id])),
-    }));
-  };
-
-  const startTimedExam = () => {
-    playClick();
-    const pool = examScope === 'all' ? ALL_BANK_QUESTIONS : filteredQuestions;
-    const usable = pool.length > 0 ? pool : ALL_BANK_QUESTIONS;
-    const shuffled = [...usable].sort(() => Math.random() - 0.5);
-    const chosen = shuffled.slice(0, Math.min(examConfigCount, shuffled.length));
-    setExamQuestions(chosen);
-    setExamAnswers({});
-    setExamSelfGrade({});
-    setExamSubmitted(false);
-    setSecondsLeft(examConfigMinutes * 60);
-    setExamActive(true);
-  };
-
-  const submitTimedExam = () => {
-    setExamSubmitted(true);
+  const handleSubmitExam = () => {
+    setSubmittedResult(true);
+    setTimerRunning(false);
     onCelebrate();
-    // Persist earned mastery for objective questions
-    onUpdateProgress((prev) => {
-      const nextMastered = new Set(prev.masteredIds);
-      const nextWeak = new Set(prev.weakIds);
-      examQuestions.forEach((q) => {
-        const ans = examAnswers[q.id];
-        let isCorrect = false;
-        if (q.type === 'mcq') isCorrect = ans === q.correctOption;
-        else if (q.type === 'tf') isCorrect = ans === q.correctBoolean;
-        else isCorrect = !!examSelfGrade[q.id];
-        if (isCorrect) {
-          nextMastered.add(q.id);
-          nextWeak.delete(q.id);
-        } else if (ans !== undefined || q.type === 'short' || q.type === 'essay') {
-          nextWeak.add(q.id);
-        }
-      });
-      return {
-        ...prev,
-        masteredIds: Array.from(nextMastered),
-        weakIds: Array.from(nextWeak),
-      };
-    });
   };
 
-  const examDiagnostic = useMemo(() => {
-    let correct = 0;
-    const byLecture: Record<number, { total: number; correct: number }> = {};
-    examQuestions.forEach((q) => {
-      if (!byLecture[q.lecture]) byLecture[q.lecture] = { total: 0, correct: 0 };
-      byLecture[q.lecture].total += 1;
-      const ans = examAnswers[q.id];
-      const ok =
-        q.type === 'mcq'
-          ? ans === q.correctOption
-          : q.type === 'tf'
-            ? ans === q.correctBoolean
-            : !!examSelfGrade[q.id];
-      if (ok) {
-        correct += 1;
-        byLecture[q.lecture].correct += 1;
-      }
-    });
-    return {
-      correct,
-      total: examQuestions.length,
-      percent: examQuestions.length > 0 ? Math.round((correct / examQuestions.length) * 100) : 0,
-      byLecture,
-    };
-  }, [examQuestions, examAnswers, examSelfGrade]);
+  const handleModeSwitch = (nextMode: BankViewMode) => {
+    playClick();
+    setMode(nextMode);
+    setSubmittedResult(false);
+    setCardFlipped(false);
+    if (nextMode === 'exam') {
+      setSecondsLeft(examMinutes * 60);
+      setTimerRunning(true);
+    } else {
+      setTimerRunning(false);
+    }
+  };
 
-  const currentCard = deckQuestions[cardIndex];
+  const lectureObj = currentQ
+    ? LECTURES_META.find((l) => l.number === currentQ.lecture)
+    : undefined;
 
   return (
-    <div className="space-y-8 animate-view-enter">
-      {/* ==================== HEADER & SUMMARY ==================== */}
-      <section className="pt-4 sm:pt-8 surface-panel rounded-3xl p-6 sm:p-8 space-y-6">
-        <div className="flex flex-wrap items-start justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <div className="text-xs font-semibold text-indigo-600 dark:text-cyan-400">
-              Complete 9-Lecture Curriculum · 98 Bilingual Questions &amp; Part 2 Model Answers
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white text-balance">
-              <span className="font-arabic">بنك الأسئلة</span> — Question Bank (Lectures 1–9)
+    <div className={`space-y-5 animate-view-enter pt-5 ${examHallMode ? 'max-w-5xl mx-auto' : ''}`}>
+      {/* ==================== TOP STATUS & SUBMIT BAR ==================== */}
+      <section className="surface-panel rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
+              بنك الأسئلة <span className="text-sm font-medium text-slate-500 dark:text-slate-400">· المحاضرات 1–9</span>
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              {lang === 'AR'
-                ? 'جميع أسئلة المحاضرات التسع وإجاباتها النموذجية الكاملة من المرجع، مع أوضاع الدراسة والامتحان الموقّت وبطاقات المراجعة.'
-                : 'Every MCQ, True/False, Short Answer, and Essay/Applied question extracted from the bilingual reference PDF with full EN/AR model answers.'}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-4 shrink-0">
-            <MasteryRing percent={overallPercent} size={74} strokeWidth={6} label={`Bank Mastery: ${overallPercent}%`} />
-            <div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Bank Mastery</div>
-              <div className="text-2xl font-extrabold font-mono-tabular text-slate-900 dark:text-white">
-                {totalMastered} / {ALL_BANK_QUESTIONS.length}
+            <span className="text-xs sm:text-sm font-bold font-mono-tabular px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-indigo-600 dark:text-cyan-400">
+              {summaryStats.answered} / {summaryStats.total} مجاب
+            </span>
+            {mode === 'exam' && (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs sm:text-sm font-bold font-mono-tabular">
+                <Clock className="w-4 h-4" />
+                <span>{formatClock(secondsLeft)}</span>
+                <button
+                  onClick={() => {
+                    playClick();
+                    setTimerRunning((r) => !r);
+                  }}
+                  className="mr-1 underline text-[11px] cursor-pointer"
+                >
+                  {timerRunning ? 'إيقاف' : 'تشغيل'}
+                </button>
               </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
-                {progress.bookmarkedIds.length} bookmarked · {progress.weakIds.length} review
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Mode Switcher + Data Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-            <button
-              onClick={() => {
-                playClick();
-                setMode('study');
-              }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                mode === 'study'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>Study</span>
-            </button>
-            <button
-              onClick={() => {
-                playClick();
-                setMode('exam');
-              }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                mode === 'exam'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Clock className="w-4 h-4" />
-              <span>Timed Exam</span>
-            </button>
-            <button
-              onClick={() => {
-                playClick();
-                setMode('flashcard');
-              }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                mode === 'flashcard'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Layers className="w-4 h-4" />
-              <span>Flashcard Deck</span>
-            </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => {
-                playClick();
-                onOpenPdf();
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold surface-muted text-slate-700 dark:text-slate-200 hover:border-indigo-400 transition-colors cursor-pointer"
+              onClick={handleSubmitExam}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow-md shadow-emerald-600/20 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Reference PDF</span>
+              <Send className="w-4 h-4" />
+              <span>تسليم وحساب النتيجة</span>
             </button>
+
             <button
               onClick={() => {
                 playClick();
-                onExportJson();
+                setExamHallMode((v) => !v);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold surface-muted text-slate-700 dark:text-slate-200 hover:border-indigo-400 transition-colors cursor-pointer"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                examHallMode
+                  ? 'bg-indigo-600 border-indigo-600 text-white'
+                  : 'surface-muted text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+              }`}
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export JSON</span>
+              {examHallMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span>قاعة الامتحان</span>
             </button>
-            {!confirmReset ? (
-              <button
-                onClick={() => {
-                  playClick();
-                  setConfirmReset(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 hover:bg-rose-100 dark:hover:bg-rose-500/20 transition-colors cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Reset</span>
-              </button>
-            ) : (
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold">
-                <span>Clear all progress?</span>
-                <button
-                  onClick={() => {
-                    playClick();
-                    onResetAll();
-                    setConfirmReset(false);
-                  }}
-                  className="underline cursor-pointer"
-                >
-                  Confirm
-                </button>
-                <button
-                  onClick={() => setConfirmReset(false)}
-                  className="opacity-80 hover:opacity-100 ml-1 cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
           </div>
         </div>
-      </section>
 
-      {/* ==================== LECTURE SELECTOR WITH 3D PROGRESS BARS ==================== */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-            Select Lecture (1–9)
-          </h2>
-          <button
-            onClick={() => {
-              playClick();
-              onSelectLecture('all');
-            }}
-            className={`text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors cursor-pointer ${
-              selectedLecture === 'all'
-                ? 'bg-indigo-600 border-indigo-600 text-white'
-                : 'surface-muted text-slate-600 dark:text-slate-300 hover:border-indigo-400'
-            }`}
-          >
-            All 9 Lectures ({ALL_BANK_QUESTIONS.length})
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {LECTURES_META.map((lec) => {
-            const qs = ALL_BANK_QUESTIONS.filter((q) => q.lecture === lec.number);
-            const done = qs.filter((q) => masteredSet.has(q.id)).length;
-            const pct = Math.round((done / qs.length) * 100);
-            const active = selectedLecture === lec.number;
-
-            return (
-              <button
-                key={lec.number}
-                onClick={() => {
-                  playClick();
-                  onSelectLecture(active ? 'all' : lec.number);
-                }}
-                className={`text-left rounded-2xl p-4 border transition-all cursor-pointer space-y-2.5 ${
-                  active
-                    ? 'bg-indigo-50/90 dark:bg-indigo-500/15 border-indigo-500 shadow-md shadow-indigo-500/10'
-                    : 'surface-panel hover:border-indigo-400 dark:hover:border-indigo-500/50'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="text-xs font-bold font-mono-tabular"
-                    style={{ color: lec.accentColor }}
-                  >
-                    Lecture {lec.number}
-                  </span>
-                  <span className="text-xs font-mono-tabular font-semibold text-slate-600 dark:text-slate-300">
-                    {done}/{qs.length} ({pct}%)
-                  </span>
-                </div>
-
-                <div>
-                  <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
-                    {lang === 'AR' ? lec.title.ar : lec.title.en}
-                  </div>
-                  {lang === 'BOTH' && (
-                    <div
-                      dir="rtl"
-                      className="text-xs font-arabic text-slate-500 dark:text-slate-400 mt-0.5 truncate"
-                    >
-                      {lec.title.ar}
-                    </div>
-                  )}
-                </div>
-
-                {/* 3D Layered Progress Track */}
-                <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden shadow-inner">
-                  <div
-                    className="h-full rounded-full transition-all duration-500"
-                    style={{
-                      width: `${pct}%`,
-                      background: `linear-gradient(90deg, ${lec.accentColor}, #22d3ee)`,
-                    }}
-                  />
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* ==================== FILTERS BAR ==================== */}
-      {mode !== 'exam' && (
-        <section className="surface-panel rounded-2xl p-4 space-y-3">
-          <div className="flex flex-col lg:flex-row gap-3 lg:items-center justify-between">
+        {/* Filters Row */}
+        {!examHallMode && (
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200/80 dark:border-slate-800/80">
+            {/* Type Filter Buttons */}
             <div className="flex flex-wrap items-center gap-1.5">
-              {(['all', 'mcq', 'tf', 'short', 'essay'] as const).map((t) => (
+              {TYPE_OPTIONS.map((t) => (
                 <button
-                  key={t}
+                  key={t.id}
                   onClick={() => {
                     playClick();
-                    setTypeFilter(t);
+                    setTypeFilter(t.id);
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                    typeFilter === t
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    typeFilter === t.id
+                      ? 'bg-indigo-600 text-white shadow-sm'
                       : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
                   }`}
                 >
-                  {lang === 'AR' ? TYPE_LABELS[t].ar : TYPE_LABELS[t].en}
+                  {t.label}
                 </button>
               ))}
             </div>
 
+            {/* Lecture Dropdown + Bookmarked + Mode Switch */}
             <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="كل المواضيع"
+                value={selectedLecture}
+                onChange={(e) => {
+                  playClick();
+                  const val = e.target.value;
+                  onSelectLecture(val === 'all' ? 'all' : Number(val));
+                }}
+                className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500 cursor-pointer"
+              >
+                <option value="all">كل المواضيع (98 سؤال)</option>
+                {LECTURES_META.map((lec) => (
+                  <option key={lec.number} value={lec.number}>
+                    المحاضرة {lec.number}: {lec.title.ar}
+                  </option>
+                ))}
+              </select>
+
               <button
                 onClick={() => {
                   playClick();
-                  setStatusFilter((s) => (s === 'bookmarked' ? 'all' : 'bookmarked'));
+                  setBookmarkedOnly((b) => !b);
                 }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                  statusFilter === 'bookmarked'
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap cursor-pointer ${
+                  bookmarkedOnly
                     ? 'bg-amber-500 border-amber-500 text-white'
-                    : 'surface-muted text-slate-600 dark:text-slate-300 hover:border-amber-400'
+                    : 'surface-muted text-slate-700 dark:text-slate-200 hover:border-amber-400'
                 }`}
               >
-                <Bookmark className="w-3.5 h-3.5" />
-                <span>Bookmarked ({progress.bookmarkedIds.length})</span>
+                <Bookmark className={`w-3.5 h-3.5 ${bookmarkedOnly ? 'fill-current' : ''}`} />
+                <span>المعلّمة ({progress.bookmarkedIds.length})</span>
               </button>
 
-              <button
-                onClick={() => {
-                  playClick();
-                  setStatusFilter((s) => (s === 'weak_unseen' ? 'all' : 'weak_unseen'));
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                  statusFilter === 'weak_unseen'
-                    ? 'bg-rose-600 border-rose-600 text-white'
-                    : 'surface-muted text-slate-600 dark:text-slate-300 hover:border-rose-400'
-                }`}
-              >
-                <Target className="w-3.5 h-3.5" />
-                <span>Weak / Unseen</span>
-              </button>
-
-              <div className="relative flex-1 sm:flex-none sm:w-56">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filter by keyword or ID..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
-            <span className="font-mono-tabular">
-              Showing <strong className="text-slate-900 dark:text-white">{filteredQuestions.length}</strong> of {ALL_BANK_QUESTIONS.length} questions
-            </span>
-            {(selectedLecture !== 'all' || typeFilter !== 'all' || statusFilter !== 'all' || searchQuery) && (
-              <button
-                onClick={() => {
-                  playClick();
-                  onSelectLecture('all');
-                  setTypeFilter('all');
-                  setStatusFilter('all');
-                  setSearchQuery('');
-                }}
-                className="text-indigo-600 dark:text-cyan-400 font-semibold hover:underline cursor-pointer"
-              >
-                Clear filters
-              </button>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* ==================== MODE 1: STUDY ==================== */}
-      {mode === 'study' && (
-        <section className="space-y-4">
-          {filteredQuestions.length === 0 ? (
-            <div className="surface-panel rounded-2xl p-10 text-center space-y-2">
-              <p className="text-base font-semibold text-slate-900 dark:text-white">
-                No questions match these filters.
-              </p>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                Try clearing your keyword search or switching to All Lectures.
-              </p>
-            </div>
-          ) : (
-            filteredQuestions.map((q) => {
-              const isMastered = masteredSet.has(q.id);
-              const isWeak = weakSet.has(q.id);
-              const isBookmarked = bookmarkSet.has(q.id);
-              const isRevealed = revealedSet.has(q.id);
-              const pickedMcq = progress.mcqAnswers[q.id];
-              const pickedTf = progress.tfAnswers[q.id];
-
-              return (
-                <article
-                  id={`bank-q-${q.id}`}
-                  key={q.id}
-                  className={`surface-panel rounded-2xl p-5 sm:p-6 space-y-4 transition-colors ${
-                    isMastered ? 'border-emerald-500/40' : ''
+              {/* Practice / Exam / Flashcard Switch */}
+              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <button
+                  onClick={() => handleModeSwitch('practice')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    mode === 'practice'
+                      ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-cyan-300 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
-                  {/* Top Metadata Row (clean unboxed text) */}
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
-                      <span className="font-bold text-indigo-600 dark:text-cyan-400">Q{q.id}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>Lecture {q.lecture}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{TYPE_LABELS[q.type].en}</span>
-                      {isMastered && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                            Mastered
-                          </span>
-                        </>
-                      )}
-                      {isWeak && !isMastered && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-rose-600 dark:text-rose-400 font-semibold">
-                            Needs Review
-                          </span>
-                        </>
-                      )}
+                  تدريب فوري
+                </button>
+                <button
+                  onClick={() => handleModeSwitch('exam')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    mode === 'exam'
+                      ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-300 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  وضع الامتحان
+                </button>
+                <button
+                  onClick={() => handleModeSwitch('flashcard')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    mode === 'flashcard'
+                      ? 'bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-300 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <Layers className="w-3 h-3" />
+                  <span>بطاقات 3D</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Secondary Quiet Bar */}
+        {!examHallMode && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  playClick();
+                  setShowMap((s) => !s);
+                }}
+                className="inline-flex items-center gap-1 font-semibold hover:text-indigo-500 cursor-pointer"
+              >
+                <Grid3X3 className="w-3.5 h-3.5" />
+                <span>{showMap ? 'إخفاء خريطة الأسئلة' : 'إظهار خريطة الأسئلة'}</span>
+              </button>
+              <button
+                onClick={() => {
+                  playClick();
+                  onOpenPdf();
+                }}
+                className="inline-flex items-center gap-1 font-semibold hover:text-indigo-500 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>عرض ملف PDF الأصلي</span>
+              </button>
+              <button
+                onClick={() => {
+                  playClick();
+                  onExportJson();
+                }}
+                className="inline-flex items-center gap-1 font-semibold hover:text-indigo-500 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>تصدير التقدم JSON</span>
+              </button>
+            </div>
+
+            {mode === 'exam' && (
+              <div className="flex items-center gap-1.5">
+                <span>مدة المؤقت:</span>
+                {[15, 30, 45, 60].map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => {
+                      playClick();
+                      setExamMinutes(m);
+                      setSecondsLeft(m * 60);
+                    }}
+                    className={`px-2 py-0.5 rounded font-mono-tabular font-bold cursor-pointer ${
+                      examMinutes === m
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800'
+                    }`}
+                  >
+                    {m}د
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* ==================== RESULTS DIAGNOSTIC PANEL ==================== */}
+      {submittedResult && (
+        <section className="surface-panel rounded-2xl p-5 sm:p-6 border-emerald-500/40 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
+                نتيجة التقييم التفصيلية
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                أجبت بشكل صحيح على{' '}
+                <strong className="font-mono-tabular text-emerald-600 dark:text-emerald-400">
+                  {summaryStats.correct} من {summaryStats.total}
+                </strong>{' '}
+                ({summaryStats.percent}%) — وتم إظهار جميع الشروحات والإجابات النموذجية للمراجعة.
+              </p>
+            </div>
+            <div className="flex items-center gap-4">
+              <MasteryRing percent={summaryStats.percent} size={74} strokeWidth={6} />
+              <button
+                onClick={() => {
+                  playClick();
+                  setSubmittedResult(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl surface-muted text-xs font-bold cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>إخفاء النتيجة</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {Object.entries(summaryStats.byLecture)
+              .sort(([a], [b]) => Number(a) - Number(b))
+              .map(([lecNum, st]) => {
+                const meta = LECTURES_META.find((l) => l.number === Number(lecNum));
+                const pct = st.total > 0 ? Math.round((st.correct / st.total) * 100) : 0;
+                return (
+                  <div
+                    key={lecNum}
+                    className="rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 p-3 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between text-xs font-bold">
+                      <span className="text-slate-900 dark:text-white truncate">
+                        محاضرة {lecNum}: {meta?.shortTitle.ar}
+                      </span>
+                      <span
+                        className={`font-mono-tabular shrink-0 ${
+                          pct >= 70
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {st.correct}/{st.total} ({pct}%)
+                      </span>
                     </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => toggleBookmark(q.id)}
-                        aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark question'}
-                        className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                          isBookmarked
-                            ? 'text-amber-500 bg-amber-500/10'
-                            : 'text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
-                      </button>
-
-                      <button
-                        onClick={() => toggleWeak(q.id)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                          isWeak
-                            ? 'bg-rose-600 text-white'
-                            : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        Review
-                      </button>
-
-                      <button
-                        onClick={() => toggleMastered(q.id)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                          isMastered
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-emerald-600 hover:text-white'
-                        }`}
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>{isMastered ? 'Mastered' : 'Master'}</span>
-                      </button>
+                    <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${pct >= 70 ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
                   </div>
-
-                  {/* Prompt */}
-                  <BilingualTextView
-                    text={q.prompt}
-                    lang={lang}
-                    enClassName="text-[15px] sm:text-base font-semibold text-slate-900 dark:text-white"
-                    arClassName="text-sm sm:text-[15px] font-medium text-indigo-700 dark:text-cyan-300"
-                  />
-
-                  {/* Interactive MCQ Options */}
-                  {q.type === 'mcq' && q.options && (
-                    <div className="grid sm:grid-cols-2 gap-2">
-                      {q.options.map((opt) => {
-                        const selected = pickedMcq === opt.key;
-                        const showCorrect = (pickedMcq || isRevealed) && opt.key === q.correctOption;
-                        const showWrong = selected && opt.key !== q.correctOption;
-
-                        let style =
-                          'bg-slate-50 dark:bg-slate-900/70 border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-slate-800 dark:text-slate-200';
-                        if (showCorrect) {
-                          style =
-                            'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-500 text-emerald-900 dark:text-emerald-200';
-                        } else if (showWrong) {
-                          style =
-                            'bg-rose-50 dark:bg-rose-500/15 border-rose-500 text-rose-900 dark:text-rose-200';
-                        }
-
-                        return (
-                          <button
-                            key={opt.key}
-                            onClick={() => handleStudyMcq(q, opt.key)}
-                            className={`text-left rounded-xl border px-3.5 py-2.5 text-sm transition-all flex items-start justify-between gap-2 cursor-pointer ${style}`}
-                          >
-                            <span className="flex items-start gap-2">
-                              <span className="font-mono-tabular font-bold uppercase opacity-75 shrink-0">
-                                {opt.key})
-                              </span>
-                              <BilingualTextView text={{ en: opt.en, ar: opt.ar }} lang={lang} inline />
-                            </span>
-                            {showCorrect && <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />}
-                            {showWrong && <XCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* Interactive True / False Buttons */}
-                  {q.type === 'tf' && (
-                    <div className="flex flex-wrap gap-2">
-                      {[true, false].map((val) => {
-                        const selected = pickedTf === val;
-                        const showCorrect = (pickedTf !== undefined || isRevealed) && val === q.correctBoolean;
-                        const showWrong = selected && val !== q.correctBoolean;
-
-                        let style = 'surface-muted text-slate-700 dark:text-slate-200 hover:border-indigo-400';
-                        if (showCorrect) {
-                          style = 'bg-emerald-600 border-emerald-600 text-white';
-                        } else if (showWrong) {
-                          style = 'bg-rose-600 border-rose-600 text-white';
-                        }
-
-                        return (
-                          <button
-                            key={String(val)}
-                            onClick={() => handleStudyTf(q, val)}
-                            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${style}`}
-                          >
-                            <span>{val ? 'True · صح' : 'False · خطأ'}</span>
-                            {showCorrect && <CheckCircle2 className="w-4 h-4" />}
-                            {showWrong && <XCircle className="w-4 h-4" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* Model Answer Reveal */}
-                  <div className="pt-1">
-                    <button
-                      onClick={() => toggleReveal(q.id)}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 dark:text-cyan-400 hover:underline cursor-pointer"
-                    >
-                      {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      <span>{isRevealed ? 'Hide Model Answer' : 'Show Bilingual Model Answer'}</span>
-                    </button>
-
-                    {isRevealed && (
-                      <div className="mt-3 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 p-4 text-sm">
-                        <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-                          Part 2 Official Model Answer · الإجابة النموذجية
-                        </div>
-                        <BilingualTextView
-                          text={q.answer}
-                          lang={lang}
-                          enClassName="text-slate-800 dark:text-slate-100"
-                          arClassName="text-indigo-800 dark:text-cyan-200"
-                        />
-                      </div>
-                    )}
-                  </div>
-                </article>
-              );
-            })
-          )}
+                );
+              })}
+          </div>
         </section>
       )}
 
-      {/* ==================== MODE 2: TIMED EXAM ==================== */}
-      {mode === 'exam' && (
-        <section className="space-y-6">
-          {!examActive ? (
-            <div className="surface-panel rounded-2xl p-6 sm:p-8 max-w-2xl mx-auto space-y-6">
-              <div className="space-y-1.5 text-center">
-                <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
-                  Timed Exam Simulation
-                </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-300">
-                  Test yourself under countdown pressure and receive a lecture-by-lecture diagnostic breakdown.
-                </p>
-              </div>
-
-              <div className="grid sm:grid-cols-3 gap-4">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    Question Pool
-                  </label>
-                  <select
-                    value={examScope}
-                    onChange={(e) => setExamScope(e.target.value as 'filtered' | 'all')}
-                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm text-slate-900 dark:text-white"
-                  >
-                    <option value="all">All Lectures (98)</option>
-                    <option value="filtered">
-                      Current Selection ({selectedLecture === 'all' ? 'All' : `L${selectedLecture}`})
-                    </option>
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    Question Count
-                  </label>
-                  <select
-                    value={examConfigCount}
-                    onChange={(e) => setExamConfigCount(Number(e.target.value))}
-                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono-tabular text-slate-900 dark:text-white"
-                  >
-                    <option value={10}>10 questions</option>
-                    <option value={15}>15 questions</option>
-                    <option value={25}>25 questions</option>
-                    <option value={40}>40 questions</option>
-                    <option value={98}>All (up to 98)</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    Time Limit
-                  </label>
-                  <select
-                    value={examConfigMinutes}
-                    onChange={(e) => setExamConfigMinutes(Number(e.target.value))}
-                    className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono-tabular text-slate-900 dark:text-white"
-                  >
-                    <option value={5}>5 minutes</option>
-                    <option value={10}>10 minutes</option>
-                    <option value={15}>15 minutes</option>
-                    <option value={30}>30 minutes</option>
-                    <option value={60}>60 minutes</option>
-                  </select>
-                </div>
-              </div>
-
-              <button
-                onClick={startTimedExam}
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm shadow-lg shadow-indigo-500/25 transition-colors cursor-pointer"
-              >
-                <Play className="w-4 h-4" />
-                <span>Start Timed Exam</span>
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-5">
-              {/* Exam Top Status Bar */}
-              <div className="sticky top-[68px] z-30 surface-panel-solid rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-md">
-                <div className="flex items-center gap-3">
-                  <Clock
-                    className={`w-5 h-5 ${secondsLeft < 60 && !examSubmitted ? 'text-rose-500' : 'text-indigo-500'}`}
-                  />
-                  <span
-                    className={`text-lg font-extrabold font-mono-tabular ${
-                      secondsLeft < 60 && !examSubmitted
-                        ? 'text-rose-600 dark:text-rose-400'
-                        : 'text-slate-900 dark:text-white'
-                    }`}
-                  >
-                    {examSubmitted ? 'Submitted' : formatClock(secondsLeft)}
+      {/* ==================== MAIN EXAM WORKSPACE: QUESTION CARD + MAP ==================== */}
+      {filteredQuestions.length === 0 ? (
+        <div className="surface-panel rounded-2xl p-12 text-center space-y-2">
+          <p className="text-base font-bold text-slate-900 dark:text-white">
+            لا توجد أسئلة مطابقة للتصفية الحالية
+          </p>
+          <button
+            onClick={() => {
+              onSelectLecture('all');
+              setTypeFilter('all');
+              setBookmarkedOnly(false);
+            }}
+            className="text-sm font-bold text-indigo-600 dark:text-cyan-400 hover:underline cursor-pointer"
+          >
+            عرض جميع الأسئلة (98)
+          </button>
+        </div>
+      ) : (
+        <div className={`grid gap-5 items-start ${showMap && !examHallMode ? 'lg:grid-cols-12' : 'grid-cols-1'}`}>
+          {/* MAIN QUESTION COLUMN */}
+          <div className={showMap && !examHallMode ? 'lg:col-span-8 xl:col-span-9 space-y-4' : 'space-y-4'}>
+            {mode === 'flashcard' && currentQ ? (
+              /* 3D FLASHCARD FLIP MODE */
+              <div className="space-y-4">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span className="font-bold font-mono-tabular">
+                    بطاقة {safeIndex + 1} من {filteredQuestions.length} · سؤال {currentQ.id}
                   </span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
-                    {examQuestions.length} questions
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {!examSubmitted ? (
-                    <button
-                      onClick={submitTimedExam}
-                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold cursor-pointer"
-                    >
-                      Submit &amp; Grade Exam
-                    </button>
-                  ) : (
+                  <div className="flex items-center gap-2">
                     <button
                       onClick={() => {
                         playClick();
-                        setExamActive(false);
-                        setExamSubmitted(false);
+                        setShuffledOrder(
+                          filteredQuestions.map((q) => q.id).sort(() => Math.random() - 0.5),
+                        );
+                        setCurrentIndex(0);
+                        setCardFlipped(false);
                       }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg surface-muted font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
                     >
-                      <RotateCcw className="w-4 h-4" />
-                      <span>New Exam</span>
+                      <Shuffle className="w-3.5 h-3.5" />
+                      <span>خلط</span>
                     </button>
-                  )}
+                    <button
+                      onClick={() => toggleBookmark(currentQ.id)}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border font-bold cursor-pointer ${
+                        bookmarkSet.has(currentQ.id)
+                          ? 'bg-amber-500 border-amber-500 text-white'
+                          : 'surface-muted text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <Bookmark className="w-3.5 h-3.5" />
+                      <span>علّم للمراجعة</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="perspective-1200 h-[360px]">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      playFlip();
+                      setCardFlipped((f) => !f);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        playFlip();
+                        setCardFlipped((f) => !f);
+                      }
+                    }}
+                    className={`flip-card-inner cursor-pointer ${cardFlipped ? 'is-flipped' : ''}`}
+                  >
+                    {/* Front */}
+                    <div className="flip-card-face absolute inset-0 surface-panel-solid rounded-3xl p-6 sm:p-8 flex flex-col justify-between shadow-xl">
+                      <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                        <span className="font-bold text-indigo-600 dark:text-cyan-400">
+                          المحاضرة {currentQ.lecture}: {lectureObj?.title.ar}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-semibold">
+                          <RotateCw className="w-3.5 h-3.5" /> اضغط أو Space للقلب
+                        </span>
+                      </div>
+                      <div className="my-auto space-y-3 overflow-y-auto">
+                        <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-relaxed">
+                          {currentQ.prompt.ar}
+                        </h2>
+                        <p dir="ltr" className="text-sm text-slate-500 dark:text-slate-400 text-right">
+                          {currentQ.prompt.en}
+                        </p>
+                      </div>
+                      <div className="text-xs text-slate-400">
+                        استخدم الأسهم للتنقل · Space لقلب البطاقة
+                      </div>
+                    </div>
+
+                    {/* Back */}
+                    <div className="flip-card-face flip-card-back absolute inset-0 rounded-3xl bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-400/50 p-6 sm:p-8 flex flex-col justify-between shadow-xl overflow-y-auto">
+                      <div className="flex items-center justify-between text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                        <span>الإجابة النموذجية والشرح</span>
+                        <span className="inline-flex items-center gap-1">
+                          <RotateCw className="w-3.5 h-3.5" /> العودة للسؤال
+                        </span>
+                      </div>
+                      <div className="my-auto space-y-3 py-2">
+                        <p className="text-base sm:text-lg font-bold text-emerald-950 dark:text-emerald-100 leading-relaxed">
+                          {currentQ.answer.ar}
+                        </p>
+                        <p dir="ltr" className="text-sm text-emerald-800/90 dark:text-emerald-200/80 text-right leading-relaxed">
+                          {currentQ.answer.en}
+                        </p>
+                      </div>
+                      <div className="text-xs font-mono-tabular text-emerald-700 dark:text-emerald-300">
+                        Q{currentQ.id}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
-
-              {/* Diagnostic Breakdown After Submit */}
-              {examSubmitted && (
-                <div className="surface-panel rounded-2xl p-6 space-y-5 border-emerald-500/40">
-                  <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-                        Diagnostic Breakdown by Lecture
-                      </h3>
-                      <p className="text-sm text-slate-600 dark:text-slate-300">
-                        You scored{' '}
-                        <strong className="font-mono-tabular text-emerald-600 dark:text-emerald-400">
-                          {examDiagnostic.correct} / {examDiagnostic.total} ({examDiagnostic.percent}%)
-                        </strong>
-                        . Progress has been saved automatically.
-                      </p>
+            ) : currentQ ? (
+              /* STANDARD QUESTION CARD (INSPIRED BY EXAM ROOM) */
+              <TiltCard maxTilt={2.2} className="surface-panel-solid rounded-3xl p-5 sm:p-8 shadow-xl space-y-6">
+                {/* Question Card Header */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 dark:border-slate-800/80 pb-4">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2 text-xs font-bold">
+                      <span className="px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-cyan-300 font-mono-tabular">
+                        سؤال {currentQ.id}
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        المحاضرة {currentQ.lecture}: {lectureObj?.title.ar}
+                      </span>
+                      <span className="opacity-40">·</span>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {TYPE_OPTIONS.find((t) => t.id === currentQ.type)?.label}
+                      </span>
                     </div>
-                    <MasteryRing percent={examDiagnostic.percent} size={72} strokeWidth={6} />
                   </div>
 
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {Object.entries(examDiagnostic.byLecture)
-                      .sort(([a], [b]) => Number(a) - Number(b))
-                      .map(([lecNum, stats]) => {
-                        const meta = LECTURES_META.find((l) => l.number === Number(lecNum));
-                        const pct = Math.round((stats.correct / stats.total) * 100);
-                        return (
-                          <div
-                            key={lecNum}
-                            className="rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 p-3.5 space-y-2"
-                          >
-                            <div className="flex justify-between text-xs font-mono-tabular">
-                              <span className="font-bold text-slate-900 dark:text-white">
-                                L{lecNum}: {meta?.shortTitle.en}
-                              </span>
-                              <span className={pct >= 70 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold'}>
-                                {stats.correct}/{stats.total} ({pct}%)
-                              </span>
-                            </div>
-                            <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${pct >= 70 ? 'bg-emerald-500' : 'bg-amber-500'}`}
-                                style={{ width: `${pct}%` }}
-                              />
+                  <button
+                    onClick={() => toggleBookmark(currentQ.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                      bookmarkSet.has(currentQ.id)
+                        ? 'bg-amber-500 border-amber-500 text-white'
+                        : 'surface-muted text-slate-700 dark:text-slate-200 hover:border-amber-400'
+                    }`}
+                  >
+                    <Bookmark className={`w-3.5 h-3.5 ${bookmarkSet.has(currentQ.id) ? 'fill-current' : ''}`} />
+                    <span>{bookmarkSet.has(currentQ.id) ? 'معلّم للمراجعة' : 'علّم للمراجعة'}</span>
+                  </button>
+                </div>
+
+                {/* Question Text (Arabic Primary + English Term Reference) */}
+                <div className="space-y-2">
+                  <h2 className="text-lg sm:text-[1.35rem] font-extrabold text-slate-900 dark:text-white leading-relaxed">
+                    {currentQ.prompt.ar}
+                  </h2>
+                  <p dir="ltr" className="text-sm text-slate-500 dark:text-slate-400 text-right leading-relaxed">
+                    {currentQ.prompt.en}
+                  </p>
+                </div>
+
+                {/* Options: MCQ */}
+                {currentQ.type === 'mcq' && currentQ.options && (
+                  <div className="space-y-2.5">
+                    {currentQ.options.map((opt) => {
+                      const picked = progress.mcqAnswers[currentQ.id];
+                      const isSelected = picked === opt.key;
+                      const showFeedback = mode === 'practice' ? !!picked || submittedResult : submittedResult;
+                      const isRightOption = opt.key === currentQ.correctOption;
+
+                      let btnStyle =
+                        'bg-slate-50 dark:bg-slate-900/75 border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500/70 text-slate-900 dark:text-slate-100';
+
+                      if (!showFeedback && isSelected) {
+                        btnStyle =
+                          'bg-indigo-600 border-indigo-600 text-white shadow-md shadow-indigo-500/20';
+                      } else if (showFeedback && isRightOption) {
+                        btnStyle =
+                          'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-500 text-emerald-950 dark:text-emerald-100';
+                      } else if (showFeedback && isSelected && !isRightOption) {
+                        btnStyle =
+                          'bg-rose-50 dark:bg-rose-500/15 border-rose-500 text-rose-950 dark:text-rose-100';
+                      }
+
+                      return (
+                        <button
+                          key={opt.key}
+                          onClick={() => handleSelectMcq(currentQ, opt.key)}
+                          className={`w-full text-right rounded-2xl border px-4 py-3.5 transition-all flex items-center justify-between gap-3 cursor-pointer ${btnStyle}`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className={`w-8 h-8 rounded-lg font-mono-tabular font-extrabold text-sm flex items-center justify-center shrink-0 border ${
+                                !showFeedback && isSelected
+                                  ? 'bg-white/20 border-white/30 text-white'
+                                  : showFeedback && isRightOption
+                                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                                    : showFeedback && isSelected && !isRightOption
+                                      ? 'bg-rose-600 border-rose-600 text-white'
+                                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              {AR_LETTER[opt.key]}
+                            </span>
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="text-sm sm:text-[15px] font-bold">{opt.ar}</div>
+                              <div dir="ltr" className="text-xs opacity-75 text-right truncate">
+                                {opt.en}
+                              </div>
                             </div>
                           </div>
-                        );
-                      })}
-                  </div>
-                </div>
-              )}
 
-              {/* Exam Questions List */}
-              <div className="space-y-4">
-                {examQuestions.map((q, idx) => {
-                  const ans = examAnswers[q.id];
-                  const isObjective = q.type === 'mcq' || q.type === 'tf';
-                  const objCorrect =
-                    q.type === 'mcq' ? ans === q.correctOption : ans === q.correctBoolean;
+                          {showFeedback && isRightOption && (
+                            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                          )}
+                          {showFeedback && isSelected && !isRightOption && (
+                            <XCircle className="w-5 h-5 text-rose-500 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Options: True / False */}
+                {currentQ.type === 'tf' && (
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    {[
+                      { val: true, label: 'صح (True)', code: 'T' },
+                      { val: false, label: 'خطأ (False)', code: 'F' },
+                    ].map((choice) => {
+                      const picked = progress.tfAnswers[currentQ.id];
+                      const isSelected = picked === choice.val;
+                      const showFeedback =
+                        mode === 'practice' ? picked !== undefined || submittedResult : submittedResult;
+                      const isRight = choice.val === currentQ.correctBoolean;
+
+                      let cls =
+                        'bg-slate-50 dark:bg-slate-900/75 border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-slate-900 dark:text-slate-100';
+                      if (!showFeedback && isSelected) {
+                        cls = 'bg-indigo-600 border-indigo-600 text-white';
+                      } else if (showFeedback && isRight) {
+                        cls = 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-500 text-emerald-950 dark:text-emerald-100';
+                      } else if (showFeedback && isSelected && !isRight) {
+                        cls = 'bg-rose-50 dark:bg-rose-500/15 border-rose-500 text-rose-950 dark:text-rose-100';
+                      }
+
+                      return (
+                        <button
+                          key={choice.code}
+                          onClick={() => handleSelectTf(currentQ, choice.val)}
+                          className={`rounded-2xl border px-5 py-4 text-sm font-bold flex items-center justify-between transition-all cursor-pointer ${cls}`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <span className="w-8 h-8 rounded-lg font-mono-tabular font-extrabold flex items-center justify-center bg-white/10 border border-current/20">
+                              {choice.code}
+                            </span>
+                            <span>{choice.label}</span>
+                          </div>
+                          {showFeedback && isRight && <CheckCircle2 className="w-5 h-5 text-emerald-500" />}
+                          {showFeedback && isSelected && !isRight && <XCircle className="w-5 h-5 text-rose-500" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Short Answer / Essay Area */}
+                {(currentQ.type === 'short' || currentQ.type === 'essay') && (
+                  <div className="space-y-3">
+                    <textarea
+                      rows={currentQ.type === 'essay' ? 4 : 2}
+                      value={draftTexts[currentQ.id] || ''}
+                      onChange={(e) =>
+                        setDraftTexts((prev) => ({ ...prev, [currentQ.id]: e.target.value }))
+                      }
+                      placeholder="اكتب إجابتك هنا للمراجعة ثم قارنها بالإجابة النموذجية..."
+                      className="w-full rounded-2xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 resize-none"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => toggleReveal(currentQ.id)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold cursor-pointer"
+                      >
+                        {revealedSet.has(currentQ.id) ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                        <span>
+                          {revealedSet.has(currentQ.id) ? 'إخفاء الإجابة النموذجية' : 'إظهار الإجابة النموذجية'}
+                        </span>
+                      </button>
+                      <button
+                        onClick={() => toggleMastered(currentQ.id)}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-colors cursor-pointer ${
+                          masteredSet.has(currentQ.id)
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : 'surface-muted text-slate-700 dark:text-slate-200 hover:border-emerald-500'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{masteredSet.has(currentQ.id) ? 'تم الإتقان' : 'علّم كمُتقن'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* INSTANT GREEN / RED EXPLANATION BOX */}
+                {(() => {
+                  const isObj = currentQ.type === 'mcq' || currentQ.type === 'tf';
+                  const pickedMcq = progress.mcqAnswers[currentQ.id];
+                  const pickedTf = progress.tfAnswers[currentQ.id];
+                  const hasPicked = currentQ.type === 'mcq' ? !!pickedMcq : pickedTf !== undefined;
+                  const isRight =
+                    currentQ.type === 'mcq'
+                      ? pickedMcq === currentQ.correctOption
+                      : pickedTf === currentQ.correctBoolean;
+
+                  const shouldShow =
+                    submittedResult ||
+                    (mode === 'practice' && (isObj ? hasPicked : revealedSet.has(currentQ.id))) ||
+                    (!isObj && revealedSet.has(currentQ.id));
+
+                  if (!shouldShow) return null;
+
+                  const boxTone =
+                    !isObj || isRight
+                      ? 'bg-emerald-50 dark:bg-emerald-500/12 border-emerald-500/60 text-emerald-950 dark:text-emerald-100'
+                      : 'bg-rose-50 dark:bg-rose-500/12 border-rose-500/60 text-rose-950 dark:text-rose-100';
 
                   return (
-                    <div key={q.id} className="surface-panel rounded-2xl p-5 space-y-3.5">
-                      <div className="flex items-center justify-between text-xs font-mono-tabular text-slate-500 dark:text-slate-400">
-                        <span>
-                          #{idx + 1} · Q{q.id} · Lecture {q.lecture} · {TYPE_LABELS[q.type].en}
-                        </span>
-                        {examSubmitted && isObjective && (
-                          <span
-                            className={`font-bold ${
-                              objCorrect
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-rose-600 dark:text-rose-400'
-                            }`}
-                          >
-                            {objCorrect ? '✓ Correct' : '✗ Incorrect'}
-                          </span>
+                    <div className={`rounded-2xl border p-4 sm:p-5 space-y-2 ${boxTone}`}>
+                      <div className="flex items-center gap-2 text-sm font-extrabold">
+                        {!isObj ? (
+                          <>
+                            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                            <span>الإجابة النموذجية والشرح المبسط:</span>
+                          </>
+                        ) : isRight ? (
+                          <>
+                            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                            <span>إجابة صحيحة! أحسنت</span>
+                          </>
+                        ) : (
+                          <>
+                            <XCircle className="w-5 h-5 text-rose-500 shrink-0" />
+                            <span>
+                              إجابة غير صحيحة — الإجابة الصحيحة هي{' '}
+                              {currentQ.type === 'mcq'
+                                ? AR_LETTER[currentQ.correctOption || 'a']
+                                : currentQ.correctBoolean
+                                  ? 'صح (True)'
+                                  : 'خطأ (False)'}
+                            </span>
+                          </>
                         )}
                       </div>
-
-                      <BilingualTextView
-                        text={q.prompt}
-                        lang={lang}
-                        enClassName="text-[15px] font-semibold text-slate-900 dark:text-white"
-                        arClassName="text-sm font-medium text-indigo-700 dark:text-cyan-300"
-                      />
-
-                      {q.type === 'mcq' && q.options && (
-                        <div className="grid sm:grid-cols-2 gap-2">
-                          {q.options.map((opt) => {
-                            const selected = ans === opt.key;
-                            const showCorrect = examSubmitted && opt.key === q.correctOption;
-                            const showWrong = examSubmitted && selected && opt.key !== q.correctOption;
-                            let cls =
-                              'bg-slate-50 dark:bg-slate-900/70 border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200';
-                            if (selected && !examSubmitted) {
-                              cls = 'bg-indigo-600 border-indigo-600 text-white';
-                            } else if (showCorrect) {
-                              cls = 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-500 text-emerald-900 dark:text-emerald-200';
-                            } else if (showWrong) {
-                              cls = 'bg-rose-50 dark:bg-rose-500/15 border-rose-500 text-rose-900 dark:text-rose-200';
-                            }
-                            return (
-                              <button
-                                key={opt.key}
-                                disabled={examSubmitted}
-                                onClick={() => {
-                                  playClick();
-                                  setExamAnswers((prev) => ({ ...prev, [q.id]: opt.key }));
-                                }}
-                                className={`text-left rounded-xl border px-3.5 py-2.5 text-sm transition-colors cursor-pointer disabled:cursor-default ${cls}`}
-                              >
-                                <span className="font-mono-tabular font-bold uppercase mr-2">
-                                  {opt.key})
-                                </span>
-                                <BilingualTextView text={{ en: opt.en, ar: opt.ar }} lang={lang} inline />
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {q.type === 'tf' && (
-                        <div className="flex gap-2">
-                          {[true, false].map((val) => {
-                            const selected = ans === val;
-                            const showCorrect = examSubmitted && val === q.correctBoolean;
-                            const showWrong = examSubmitted && selected && val !== q.correctBoolean;
-                            let cls = 'surface-muted text-slate-700 dark:text-slate-200';
-                            if (selected && !examSubmitted) cls = 'bg-indigo-600 border-indigo-600 text-white';
-                            else if (showCorrect) cls = 'bg-emerald-600 border-emerald-600 text-white';
-                            else if (showWrong) cls = 'bg-rose-600 border-rose-600 text-white';
-                            return (
-                              <button
-                                key={String(val)}
-                                disabled={examSubmitted}
-                                onClick={() => {
-                                  playClick();
-                                  setExamAnswers((prev) => ({ ...prev, [q.id]: val }));
-                                }}
-                                className={`px-4 py-2 rounded-xl border text-sm font-semibold cursor-pointer disabled:cursor-default ${cls}`}
-                              >
-                                {val ? 'True · صح' : 'False · خطأ'}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {!isObjective && (
-                        <div className="space-y-2">
-                          <textarea
-                            rows={2}
-                            disabled={examSubmitted}
-                            value={typeof ans === 'string' ? ans : ''}
-                            onChange={(e) =>
-                              setExamAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
-                            }
-                            placeholder="Draft your answer here..."
-                            className="w-full rounded-xl bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 resize-none"
-                          />
-                          {!examSubmitted && (
-                            <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={!!examSelfGrade[q.id]}
-                                onChange={(e) =>
-                                  setExamSelfGrade((prev) => ({
-                                    ...prev,
-                                    [q.id]: e.target.checked,
-                                  }))
-                                }
-                              />
-                              <span>I feel confident about my answer (count toward diagnostic)</span>
-                            </label>
-                          )}
-                        </div>
-                      )}
-
-                      {examSubmitted && (
-                        <div className="rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 p-3.5 text-xs">
-                          <BilingualTextView text={q.answer} lang={lang} />
-                        </div>
-                      )}
+                      <p className="text-sm sm:text-[15px] leading-relaxed font-medium">
+                        {currentQ.answer.ar}
+                      </p>
+                      <p dir="ltr" className="text-xs opacity-80 text-right leading-relaxed pt-1 border-t border-current/15">
+                        {currentQ.answer.en}
+                      </p>
                     </div>
+                  );
+                })()}
+              </TiltCard>
+            ) : null}
+
+            {/* BOTTOM NAVIGATION: السابق / العداد / التالي */}
+            <div className="surface-panel rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+              <button
+                disabled={safeIndex <= 0}
+                onClick={() => {
+                  playClick();
+                  setCardFlipped(false);
+                  setCurrentIndex((i) => Math.max(0, i - 1));
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl surface-muted text-sm font-bold text-slate-800 dark:text-slate-100 disabled:opacity-40 hover:border-indigo-400 transition-colors cursor-pointer disabled:cursor-not-allowed"
+              >
+                <ChevronRight className="w-4 h-4" />
+                <span>السابق</span>
+              </button>
+
+              <div className="text-sm font-extrabold font-mono-tabular text-slate-900 dark:text-white">
+                {safeIndex + 1} <span className="opacity-40">/</span> {filteredQuestions.length}
+              </div>
+
+              <button
+                disabled={safeIndex >= filteredQuestions.length - 1}
+                onClick={() => {
+                  playClick();
+                  setCardFlipped(false);
+                  setCurrentIndex((i) => Math.min(filteredQuestions.length - 1, i + 1));
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
+              >
+                <span>التالي</span>
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* QUESTION MAP SIDEBAR (خريطة الأسئلة) */}
+          {showMap && !examHallMode && (
+            <aside className="lg:col-span-4 xl:col-span-3 surface-panel rounded-2xl p-4 sm:p-5 space-y-4 lg:sticky lg:top-20">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Grid3X3 className="w-4 h-4 text-indigo-500" />
+                  <span>خريطة الأسئلة</span>
+                </h2>
+                <span className="text-xs font-mono-tabular font-bold text-slate-500 dark:text-slate-400">
+                  {summaryStats.answered}/{summaryStats.total}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-6 sm:grid-cols-8 lg:grid-cols-5 gap-1.5 max-h-[380px] overflow-y-auto p-0.5">
+                {filteredQuestions.map((q, idx) => {
+                  const status = getQuestionStatus(q);
+                  const isCurrent = idx === safeIndex;
+                  const isFlagged = bookmarkSet.has(q.id);
+
+                  let cellStyle =
+                    'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-indigo-400';
+                  if (status === 'correct') {
+                    cellStyle = 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/50';
+                  } else if (status === 'wrong') {
+                    cellStyle = 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/50';
+                  } else if (status === 'answered') {
+                    cellStyle = 'bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border-indigo-500/50';
+                  }
+
+                  if (isFlagged) {
+                    cellStyle += ' ring-1 ring-amber-400';
+                  }
+                  if (isCurrent) {
+                    cellStyle = 'bg-indigo-600 text-white border-indigo-500 shadow-sm scale-105';
+                  }
+
+                  return (
+                    <button
+                      key={q.id}
+                      onClick={() => {
+                        playClick();
+                        setCardFlipped(false);
+                        setCurrentIndex(idx);
+                      }}
+                      title={`سؤال ${q.id} — محاضرة ${q.lecture}`}
+                      className={`h-9 rounded-lg border text-xs font-mono-tabular font-bold transition-all cursor-pointer flex items-center justify-center ${cellStyle}`}
+                    >
+                      {idx + 1}
+                    </button>
                   );
                 })}
               </div>
-            </div>
+
+              {/* Legend */}
+              <div className="grid grid-cols-2 gap-2 pt-3 border-t border-slate-200/80 dark:border-slate-800/80 text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-indigo-600 inline-block" />
+                  <span>الحالي</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-emerald-500/40 border border-emerald-500 inline-block" />
+                  <span>صحيح / متقن</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-rose-500/40 border border-rose-500 inline-block" />
+                  <span>يحتاج مراجعة</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-slate-200 dark:bg-slate-800 ring-1 ring-amber-400 inline-block" />
+                  <span>معلّم للمراجعة</span>
+                </div>
+              </div>
+            </aside>
           )}
-        </section>
+        </div>
       )}
 
-      {/* ==================== MODE 3: FLASHCARD DECK ==================== */}
-      {mode === 'flashcard' && (
-        <section className="max-w-2xl mx-auto space-y-5">
-          {!currentCard ? (
-            <div className="surface-panel rounded-2xl p-10 text-center">
-              No flashcards match your current filter.
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                <span className="font-mono-tabular font-semibold text-slate-600 dark:text-slate-300">
-                  Card {cardIndex + 1} of {deckQuestions.length} · Lecture {currentCard.lecture} · Q{currentCard.id}
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      playClick();
-                      const ids = deckQuestions.map((q) => q.id).sort(() => Math.random() - 0.5);
-                      setShuffledIds(ids);
-                      setCardIndex(0);
-                      setCardFlipped(false);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg surface-muted font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-400 cursor-pointer"
-                  >
-                    <Shuffle className="w-3.5 h-3.5" />
-                    <span>Shuffle</span>
-                  </button>
-                  <button
-                    onClick={() => toggleBookmark(currentCard.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${
-                      bookmarkSet.has(currentCard.id)
-                        ? 'bg-amber-500 border-amber-500 text-white'
-                        : 'surface-muted text-slate-700 dark:text-slate-200'
-                    }`}
-                  >
-                    <Bookmark className="w-3.5 h-3.5" />
-                    <span>{bookmarkSet.has(currentCard.id) ? 'Saved' : 'Save'}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="perspective-1200 h-[340px] sm:h-[360px]">
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => {
-                    playFlip();
-                    setCardFlipped((f) => !f);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      playFlip();
-                      setCardFlipped((f) => !f);
-                    }
-                  }}
-                  className={`flip-card-inner cursor-pointer ${cardFlipped ? 'is-flipped' : ''}`}
-                >
-                  {/* Front */}
-                  <div className="flip-card-face absolute inset-0 surface-panel-solid rounded-3xl p-6 sm:p-8 flex flex-col justify-between shadow-xl">
-                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
-                      <span>{TYPE_LABELS[currentCard.type].en}</span>
-                      <span className="inline-flex items-center gap-1 text-indigo-600 dark:text-cyan-400 font-sans font-semibold">
-                        <RotateCw className="w-3.5 h-3.5" /> Click or Space to Flip
-                      </span>
-                    </div>
-
-                    <div className="my-auto space-y-4 overflow-y-auto max-h-[220px]">
-                      <BilingualTextView
-                        text={currentCard.prompt}
-                        lang={lang}
-                        enClassName="text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-snug"
-                        arClassName="text-base sm:text-lg font-semibold text-indigo-700 dark:text-cyan-300 leading-snug"
-                      />
-                      {currentCard.options && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-slate-600 dark:text-slate-300 pt-1">
-                          {currentCard.options.map((o) => (
-                            <div key={o.key} className="truncate">
-                              <strong className="uppercase font-mono-tabular mr-1">{o.key})</strong>
-                              {lang === 'AR' ? o.ar : o.en}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="text-[11px] text-slate-400 dark:text-slate-500 flex justify-between">
-                      <span>Shortcuts: ← → Navigate · Space Flip</span>
-                      <span>M Master · B Bookmark</span>
-                    </div>
-                  </div>
-
-                  {/* Back */}
-                  <div className="flip-card-face flip-card-back absolute inset-0 rounded-3xl bg-indigo-50/95 dark:bg-indigo-950/95 border border-indigo-300 dark:border-indigo-500/40 p-6 sm:p-8 flex flex-col justify-between shadow-xl overflow-y-auto">
-                    <div className="flex items-center justify-between text-xs text-indigo-700 dark:text-indigo-300 font-semibold">
-                      <span>Model Answer · الإجابة النموذجية</span>
-                      <span className="inline-flex items-center gap-1">
-                        <RotateCw className="w-3.5 h-3.5" /> Flip Back
-                      </span>
-                    </div>
-
-                    <div className="my-auto py-2">
-                      <BilingualTextView
-                        text={currentCard.answer}
-                        lang={lang}
-                        enClassName="text-sm sm:text-base font-medium text-slate-900 dark:text-slate-100 leading-relaxed"
-                        arClassName="text-sm sm:text-base font-medium text-indigo-900 dark:text-cyan-200 leading-relaxed"
-                      />
-                    </div>
-
-                    <div className="text-xs text-indigo-700/80 dark:text-indigo-300/80 font-mono-tabular">
-                      Lecture {currentCard.lecture} · Question {currentCard.id}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  onClick={() => {
-                    playClick();
-                    setCardFlipped(false);
-                    setCardIndex((i) => (i - 1 + deckQuestions.length) % deckQuestions.length);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl surface-panel text-sm font-semibold text-slate-800 dark:text-slate-100 hover:border-indigo-400 cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>Previous</span>
-                </button>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => toggleWeak(currentCard.id)}
-                    className={`px-3.5 py-2.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                      weakSet.has(currentCard.id)
-                        ? 'bg-rose-600 border-rose-600 text-white'
-                        : 'surface-muted text-slate-700 dark:text-slate-200'
-                    }`}
-                  >
-                    Needs Review
-                  </button>
-                  <button
-                    onClick={() => toggleMastered(currentCard.id)}
-                    className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                      masteredSet.has(currentCard.id)
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-indigo-600 hover:bg-indigo-500 text-white'
-                    }`}
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>{masteredSet.has(currentCard.id) ? 'Mastered' : 'Mark Mastered'}</span>
-                  </button>
-                </div>
-
-                <button
-                  onClick={() => {
-                    playClick();
-                    setCardFlipped(false);
-                    setCardIndex((i) => (i + 1) % deckQuestions.length);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl surface-panel text-sm font-semibold text-slate-800 dark:text-slate-100 hover:border-indigo-400 cursor-pointer"
-                >
-                  <span>Next</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            </>
-          )}
-        </section>
+      {/* Quiet Quick Exam CTA */}
+      {mode === 'exam' && !timerRunning && !submittedResult && (
+        <div className="text-center">
+          <button
+            onClick={() => {
+              playClick();
+              setTimerRunning(true);
+            }}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm cursor-pointer"
+          >
+            <Play className="w-4 h-4" />
+            <span>استئناف مؤقت الامتحان</span>
+          </button>
+        </div>
       )}
     </div>
   );

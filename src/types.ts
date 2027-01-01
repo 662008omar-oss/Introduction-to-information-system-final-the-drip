@@ -1,4 +1,4 @@
-export type AppTab = 'doctor' | 'bank';
+export type AppTab = 'bank' | 'doctor' | 'solved' | 'summary';
 
 export type LanguageMode = 'BOTH' | 'EN' | 'AR';
 
@@ -6,7 +6,7 @@ export type QualityMode = 'ultra' | 'lite' | 'off';
 
 export type ThemeMode = 'dark' | 'light';
 
-export type BankViewMode = 'study' | 'exam' | 'flashcard';
+export type BankViewMode = 'practice' | 'exam' | 'flashcard';
 
 export type QuestionType = 'mcq' | 'tf' | 'short' | 'essay';
 

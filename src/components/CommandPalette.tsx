@@ -1,16 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowRight,
-  Box,
-  Languages,
-  Moon,
-  Search,
-  Sun,
-  X,
-} from 'lucide-react';
+import { ArrowLeft, Box, Moon, Search, Sun, X } from 'lucide-react';
 import { DOCTOR_DEFINITIONS } from '../data/doctorExamData';
 import { ALL_BANK_QUESTIONS, LECTURES_META } from '../data/questionBankData';
-import { AppTab, LanguageMode, QualityMode, ThemeMode } from '../types';
+import { AppTab, QualityMode, ThemeMode } from '../types';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -20,10 +12,8 @@ interface CommandPaletteProps {
   onJumpToQuestion: (id: string) => void;
   onToggleTheme: () => void;
   onCycleQuality: () => void;
-  onCycleLang: () => void;
   theme: ThemeMode;
   quality: QualityMode;
-  lang: LanguageMode;
 }
 
 interface PaletteItem {
@@ -42,10 +32,8 @@ export function CommandPalette({
   onJumpToQuestion,
   onToggleTheme,
   onCycleQuality,
-  onCycleLang,
   theme,
   quality,
-  lang,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -61,20 +49,10 @@ export function CommandPalette({
     const q = query.trim().toLowerCase();
     const list: PaletteItem[] = [
       {
-        id: 'act-doctor',
-        group: 'Quick Navigation',
-        title: "Doctor's Exam Questions — أسئلة الدكتور",
-        subtitle: 'Priority exam set (sections a–e)',
-        action: () => {
-          onNavigateTab('doctor');
-          onClose();
-        },
-      },
-      {
-        id: 'act-bank',
-        group: 'Quick Navigation',
-        title: 'Question Bank (Lectures 1–9) — بنك الأسئلة',
-        subtitle: 'Browse all 98 questions & model answers',
+        id: 'nav-bank',
+        group: 'التنقل السريع',
+        title: 'بنك الأسئلة (المحاضرات 1–9)',
+        subtitle: 'قاعة الامتحان، التدريب الفوري، خريطة الأسئلة، وبطاقات 3D',
         action: () => {
           onNavigateTab('bank');
           onSelectLecture('all');
@@ -82,32 +60,52 @@ export function CommandPalette({
         },
       },
       {
-        id: 'act-theme',
-        group: 'Preferences',
-        title: theme === 'dark' ? 'Switch to Daylight Mode' : 'Switch to Dark Mode',
-        subtitle: 'Toggle visual theme',
+        id: 'nav-doctor',
+        group: 'التنقل السريع',
+        title: 'أسئلة الدكتور',
+        subtitle: 'التعريفات، الاختيار، أكمل، صح/خطأ مع التصحيح، ومسألة المتجر',
+        action: () => {
+          onNavigateTab('doctor');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-solved',
+        group: 'التنقل السريع',
+        title: 'الأسئلة المجابة (سؤال + إجابة جاهزة)',
+        subtitle: 'مراجعة مباشرة لكل الأسئلة مع الإجابة النموذجية وزر النسخ',
+        action: () => {
+          onNavigateTab('solved');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-summary',
+        group: 'التنقل السريع',
+        title: 'الملخص وجداول المقارنة',
+        subtitle: 'ملخصات مركزة للمحاضرات 1 إلى 9',
+        action: () => {
+          onNavigateTab('summary');
+          onClose();
+        },
+      },
+      {
+        id: 'pref-theme',
+        group: 'الإعدادات',
+        title: theme === 'dark' ? 'التبديل إلى الوضع الفاتح' : 'التبديل إلى الوضع الداكن',
+        subtitle: 'تغيير ألوان الواجهة',
         action: () => {
           onToggleTheme();
           onClose();
         },
       },
       {
-        id: 'act-quality',
-        group: 'Preferences',
-        title: `Cycle 3D Graphics Quality (Current: ${quality})`,
-        subtitle: 'Ultra / Lite / Off',
+        id: 'pref-3d',
+        group: 'الإعدادات',
+        title: `تغيير جودة الخلفية ثلاثية الأبعاد (الحالي: ${quality === 'ultra' ? 'كامل' : quality === 'lite' ? 'خفيف' : 'إيقاف'})`,
+        subtitle: '3D كامل / خفيف / إيقاف',
         action: () => {
           onCycleQuality();
-          onClose();
-        },
-      },
-      {
-        id: 'act-lang',
-        group: 'Preferences',
-        title: `Switch Language Mode (Current: ${lang})`,
-        subtitle: 'EN+AR / EN / AR',
-        action: () => {
-          onCycleLang();
           onClose();
         },
       },
@@ -116,9 +114,9 @@ export function CommandPalette({
     LECTURES_META.forEach((l) => {
       list.push({
         id: `lec-${l.number}`,
-        group: 'Lectures',
-        title: `Lecture ${l.number}: ${l.title.en}`,
-        subtitle: l.title.ar,
+        group: 'المحاضرات',
+        title: `المحاضرة ${l.number}: ${l.title.ar}`,
+        subtitle: l.title.en,
         action: () => {
           onNavigateTab('bank');
           onSelectLecture(l.number);
@@ -130,14 +128,14 @@ export function CommandPalette({
     DOCTOR_DEFINITIONS.forEach((d) => {
       list.push({
         id: `def-${d.id}`,
-        group: "Doctor's Definitions",
-        title: `Define: ${d.term.en}`,
-        subtitle: d.term.ar,
+        group: 'تعريفات الدكتور',
+        title: `تعريف: ${d.term.ar}`,
+        subtitle: d.term.en,
         action: () => {
           onNavigateTab('doctor');
           onClose();
           window.setTimeout(() => {
-            document.getElementById('sec-a')?.scrollIntoView({ behavior: 'smooth' });
+            document.getElementById('doc-a')?.scrollIntoView({ behavior: 'smooth' });
           }, 120);
         },
       });
@@ -145,16 +143,15 @@ export function CommandPalette({
 
     if (q.length >= 2) {
       ALL_BANK_QUESTIONS.forEach((item) => {
-        const hay = `${item.id} ${item.prompt.en} ${item.prompt.ar}`.toLowerCase();
+        const hay = `${item.id} ${item.prompt.ar} ${item.prompt.en}`.toLowerCase();
         if (hay.includes(q)) {
           list.push({
             id: `bq-${item.id}`,
-            group: 'Question Bank Matches',
-            title: `Q${item.id}: ${item.prompt.en}`,
-            subtitle: `Lecture ${item.lecture} · ${item.prompt.ar}`,
+            group: 'نتائج بنك الأسئلة',
+            title: `س${item.id}: ${item.prompt.ar}`,
+            subtitle: `محاضرة ${item.lecture} · ${item.prompt.en}`,
             action: () => {
               onNavigateTab('bank');
-              onSelectLecture('all');
               onJumpToQuestion(item.id);
               onClose();
             },
@@ -167,7 +164,7 @@ export function CommandPalette({
     return list
       .filter((it) => `${it.title} ${it.subtitle} ${it.group}`.toLowerCase().includes(q))
       .slice(0, 18);
-  }, [query, theme, quality, lang, onNavigateTab, onSelectLecture, onJumpToQuestion, onToggleTheme, onCycleQuality, onCycleLang, onClose]);
+  }, [query, theme, quality, onNavigateTab, onSelectLecture, onJumpToQuestion, onToggleTheme, onCycleQuality, onClose]);
 
   if (!open) return null;
 
@@ -177,7 +174,7 @@ export function CommandPalette({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Command Palette"
+      aria-label="بحث سريع"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -194,12 +191,12 @@ export function CommandPalette({
               if (e.key === 'Escape') onClose();
               if (e.key === 'Enter' && items[0]) items[0].action();
             }}
-            placeholder="Search lectures, questions, terms, or actions..."
+            placeholder="ابحث عن محاضرة، سؤال، مصطلح، أو قسم..."
             className="flex-1 bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
           />
           <button
             onClick={onClose}
-            aria-label="Close search"
+            aria-label="إغلاق البحث"
             className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -209,25 +206,25 @@ export function CommandPalette({
         <div className="max-h-[55vh] overflow-y-auto p-2 space-y-1">
           {items.length === 0 ? (
             <div className="py-8 text-center text-sm text-slate-500">
-              No matches found for &ldquo;{query}&rdquo;
+              لا توجد نتائج مطابقة لـ &ldquo;{query}&rdquo;
             </div>
           ) : (
             items.map((item) => (
               <button
                 key={item.id}
                 onClick={item.action}
-                className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-indigo-500/15 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-indigo-500/15 transition-colors flex items-center justify-between gap-3 cursor-pointer"
               >
                 <div className="min-w-0">
-                  <div className="text-xs text-slate-400 font-medium">{item.group}</div>
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                  <div className="text-[11px] text-slate-400 font-semibold">{item.group}</div>
+                  <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
                     {item.title}
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate font-arabic">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                     {item.subtitle}
                   </div>
                 </div>
-                <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                <ArrowLeft className="w-4 h-4 text-slate-400 shrink-0" />
               </button>
             ))
           )}
@@ -237,16 +234,14 @@ export function CommandPalette({
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1">
               {theme === 'dark' ? <Moon className="w-3 h-3" /> : <Sun className="w-3 h-3" />}
-              {theme}
+              {theme === 'dark' ? 'داكن' : 'فاتح'}
             </span>
             <span className="inline-flex items-center gap-1">
-              <Box className="w-3 h-3" /> {quality}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Languages className="w-3 h-3" /> {lang}
+              <Box className="w-3 h-3" />
+              {quality === 'ultra' ? '3D كامل' : quality === 'lite' ? '3D خفيف' : '3D إيقاف'}
             </span>
           </div>
-          <span>Esc to close · Enter to select</span>
+          <span>Esc للإغلاق · Enter للاختيار</span>
         </div>
       </div>
     </div>

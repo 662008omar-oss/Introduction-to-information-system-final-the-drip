@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { LECTURES_META } from '../data/questionBankData';
-import { QualityMode, ThemeMode } from '../types';
+import { AppTab, QualityMode, ThemeMode } from '../types';
 
 interface ConstellationCanvasProps {
   quality: QualityMode;
   theme: ThemeMode;
-  activeTab: 'doctor' | 'bank';
+  activeTab: AppTab;
 }
 
 // Reusable module-level math helpers to avoid per-frame GC allocations.
@@ -55,7 +55,7 @@ export function ConstellationCanvas({ quality, theme, activeTab }: Constellation
 
   const qualityRef = useRef<QualityMode>(quality);
   const themeRef = useRef<ThemeMode>(theme);
-  const activeTabRef = useRef<'doctor' | 'bank'>(activeTab);
+  const activeTabRef = useRef<AppTab>(activeTab);
 
   useEffect(() => {
     qualityRef.current = quality;
