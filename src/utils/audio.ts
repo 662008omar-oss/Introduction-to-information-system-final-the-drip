@@ -82,11 +82,32 @@ export function playSuccess() {
   });
 }
 
-export function triggerVibration() {
+export function playCheerfulSuccess() {
+  const ctx = getContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const notes = [523.25, 659.25, 783.99, 1046.5];
+  notes.forEach((freq, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = i === notes.length - 1 ? 'triangle' : 'sine';
+    const start = now + i * 0.055;
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.linearRampToValueAtTime(0.085, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + (i === notes.length - 1 ? 0.34 : 0.22));
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + 0.36);
+  });
+}
+
+export function triggerVibration(pattern: number[] = [120, 60, 120]) {
   if (typeof navigator === 'undefined') return;
   try {
     if (typeof navigator.vibrate === 'function') {
-      navigator.vibrate([120, 60, 120]);
+      navigator.vibrate(pattern);
     }
   } catch {
     // Ignore unsupported or blocked vibration API calls

@@ -70,6 +70,16 @@ export function CommandPalette({
         },
       },
       {
+        id: 'nav-doctor-pdf',
+        group: 'التنقل السريع',
+        title: 'PDF الدكتور (مجاب بالأخضر ✓)',
+        subtitle: 'نفس ملف PDF المرفق بالكامل (9 محاضرات / 98 سؤالاً) والإجابات محددة بالأخضر',
+        action: () => {
+          onNavigateTab('doctor-pdf');
+          onClose();
+        },
+      },
+      {
         id: 'nav-solved',
         group: 'التنقل السريع',
         title: 'الأسئلة المجابة (سؤال + إجابة جاهزة)',
@@ -86,6 +96,16 @@ export function CommandPalette({
         subtitle: 'ملخصات مركزة للمحاضرات 1 إلى 9',
         action: () => {
           onNavigateTab('summary');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-exam',
+        group: 'التنقل السريع',
+        title: 'الامتحان (نماذج الأسئلة المقالية المجمّعة)',
+        subtitle: 'سؤالان رئيسيان في كل جلسة من النماذج الـ 9 (MCQ + صح/خطأ + مقالي)',
+        action: () => {
+          onNavigateTab('exam');
           onClose();
         },
       },

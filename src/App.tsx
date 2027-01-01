@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CommandPalette } from './components/CommandPalette';
 import { ConstellationCanvas } from './components/ConstellationCanvas';
 import { DoctorsExamView } from './components/DoctorsExamView';
+import { DoctorSolvedPdfView } from './components/DoctorSolvedPdfView';
+import { EssayExamView } from './components/EssayExamView';
 import { Header } from './components/Header';
 import { PdfReferenceModal } from './components/PdfReferenceModal';
 import { QuestionBankView } from './components/QuestionBankView';
@@ -149,7 +151,7 @@ export default function App() {
         className="fixed inset-0 pointer-events-none z-50"
       />
 
-      {/* Sticky RTL Header with 4 Main Tabs */}
+      {/* Sticky RTL Header with 5 Main Tabs */}
       <Header
         activeTab={activeTab}
         onTabChange={handleTabChange}
@@ -195,9 +197,19 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'doctor-pdf' && <DoctorSolvedPdfView />}
+
         {activeTab === 'solved' && <SolvedQAView />}
 
         {activeTab === 'summary' && <SummaryView />}
+
+        {activeTab === 'exam' && (
+          <EssayExamView
+            onCelebrate={handleCelebrate}
+            sound={state.settings.sound}
+            onToggleSound={handleToggleSound}
+          />
+        )}
       </main>
 
       {/* Quiet Footer */}

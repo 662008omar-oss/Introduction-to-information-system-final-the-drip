@@ -217,42 +217,43 @@ input[type='range'].spatial-slider::-moz-range-thumb {
   box-shadow: 0 2px 8px rgba(99, 102, 241, 0.45);
 }
 
-/* Wrong Answer Shake & Red Border Flash */
+/* Wrong Answer Gentle Card Shake & Dark-Red Border Flash */
 @keyframes wrongShake {
   0%, 100% {
     transform: translateX(0);
   }
-  15% {
-    transform: translateX(-8px);
+  20% {
+    transform: translateX(-5px);
   }
-  32% {
-    transform: translateX(8px);
+  40% {
+    transform: translateX(5px);
   }
-  50% {
-    transform: translateX(-6px);
-  }
-  68% {
-    transform: translateX(6px);
-  }
-  84% {
+  60% {
     transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
   }
 }
 
 @keyframes wrongBorderFlash {
   0% {
-    box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.9), 0 0 24px rgba(244, 63, 94, 0.35);
+    box-shadow: 0 0 0 2px rgba(153, 27, 27, 0.85), 0 0 18px rgba(127, 29, 29, 0.35);
   }
-  65% {
-    box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.72), 0 0 18px rgba(244, 63, 94, 0.2);
+  60% {
+    box-shadow: 0 0 0 2px rgba(153, 27, 27, 0.55), 0 0 12px rgba(127, 29, 29, 0.2);
   }
   100% {
-    box-shadow: 0 0 0 0px rgba(244, 63, 94, 0), 0 0 0 rgba(244, 63, 94, 0);
+    box-shadow: 0 0 0 0px rgba(153, 27, 27, 0), 0 0 0 rgba(127, 29, 29, 0);
   }
 }
 
 .animate-wrong-shake {
-  animation: wrongShake 0.46s cubic-bezier(0.36, 0.07, 0.19, 0.97) both, wrongBorderFlash 0.56s ease-out both;
+  animation: wrongShake 0.38s ease-in-out both, wrongBorderFlash 0.52s ease-out both;
+}
+
+.animate-wrong-shake-force {
+  animation: wrongShake 0.38s ease-in-out both, wrongBorderFlash 0.52s ease-out both;
 }
 
 /* Reduced Motion Guardrail */
@@ -267,9 +268,56 @@ input[type='range'].spatial-slider::-moz-range-thumb {
     transition: none !important;
   }
   .animate-wrong-shake {
-    animation: wrongBorderFlash 0.56s ease-out both !important;
+    animation: wrongBorderFlash 0.52s ease-out both !important;
   }
   .flip-card-inner.is-flipped {
     transform: rotateY(180deg);
+  }
+}
+
+/* Clean Print / Save as PDF Support */
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  header,
+  footer,
+  canvas,
+  .no-print {
+    display: none !important;
+  }
+  body,
+  html {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .surface-panel,
+  .surface-panel-solid,
+  .surface-muted {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+  }
+  .pdf-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 auto !important;
+    padding: 12mm 14mm !important;
+    max-width: 100% !important;
+    border-radius: 0 !important;
+  }
+  .pdf-page-break {
+    break-after: page;
+    page-break-after: always;
+  }
+  .pdf-page-break:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

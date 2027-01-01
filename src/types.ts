@@ -1,4 +1,4 @@
-export type AppTab = 'bank' | 'doctor' | 'solved' | 'summary';
+export type AppTab = 'bank' | 'doctor' | 'doctor-pdf' | 'solved' | 'summary' | 'exam';
 
 export type LanguageMode = 'BOTH' | 'EN' | 'AR';
 

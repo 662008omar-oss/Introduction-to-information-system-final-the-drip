@@ -26,8 +26,10 @@ interface HeaderProps {
 const TABS: { id: AppTab; label: string }[] = [
   { id: 'bank', label: 'بنك الأسئلة' },
   { id: 'doctor', label: 'أسئلة الدكتور' },
+  { id: 'doctor-pdf', label: 'PDF الدكتور' },
   { id: 'solved', label: 'الأسئلة المجابة' },
   { id: 'summary', label: 'الملخص' },
+  { id: 'exam', label: 'الامتحان' },
 ];
 
 export function Header({
@@ -47,43 +49,70 @@ export function Header({
   const qualityLabel =
     quality === 'ultra' ? '3D كامل' : quality === 'lite' ? '3D خفيف' : '3D إيقاف';
 
+  const isExamTab = activeTab === 'exam';
+
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/95 dark:bg-[#060913]/95 transition-colors">
+    <header
+      className={`sticky top-0 z-40 border-b bg-white/95 dark:bg-[#060913]/95 transition-colors ${
+        isExamTab
+          ? 'border-red-900/45 dark:border-red-800/60 shadow-[0_4px_24px_-12px_rgba(127,29,29,0.55)]'
+          : 'border-slate-200/80 dark:border-slate-800/80'
+      }`}
+    >
       <div className="max-w-[1320px] mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
         {/* Brand Title */}
         <button
           onClick={() => onTabChange('bank')}
           className="flex items-center gap-2 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg cursor-pointer"
         >
-          <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center text-white font-bold text-xs shadow-sm font-mono-tabular">
+          <span
+            className={`w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-xs shadow-sm font-mono-tabular transition-colors ${
+              isExamTab
+                ? 'bg-gradient-to-br from-red-800 to-red-950 shadow-red-950/50'
+                : 'bg-gradient-to-br from-indigo-500 to-cyan-500'
+            }`}
+          >
             IS
           </span>
           <span className="text-sm sm:text-[15px] font-bold text-slate-900 dark:text-slate-100 hidden sm:inline">
             نظم المعلومات <span className="opacity-40 mx-1">|</span>
-            <span className="font-mono-tabular text-xs font-semibold text-indigo-600 dark:text-cyan-400">
+            <span
+              className={`font-mono-tabular text-xs font-semibold ${
+                isExamTab ? 'text-red-800 dark:text-red-300' : 'text-indigo-600 dark:text-cyan-400'
+              }`}
+            >
               IS
             </span>
           </span>
         </button>
 
-        {/* 4 Main Tabs */}
+        {/* 6 Main Tabs */}
         <nav
           aria-label="الأقسام الرئيسية"
-          className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 shrink-0"
+          className="hidden md:flex items-center gap-0.5 lg:gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 shrink-0"
         >
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => onTabChange(tab.id)}
-              className={`px-3.5 py-1.5 rounded-lg text-[13px] font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === tab.id
-                  ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/25'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+          {TABS.map((tab) => {
+            const isActive = activeTab === tab.id;
+            const activeClass =
+              tab.id === 'exam'
+                ? 'bg-red-800 text-white shadow-sm shadow-red-950/50 ring-1 ring-red-700/60'
+                : 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/25';
+            const inactiveClass =
+              tab.id === 'exam'
+                ? 'text-red-800 dark:text-red-300 hover:text-red-900 dark:hover:text-red-200'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white';
+            return (
+              <button
+                key={tab.id}
+                onClick={() => onTabChange(tab.id)}
+                className={`px-2 lg:px-3 py-1.5 rounded-lg text-xs lg:text-[13px] font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  isActive ? activeClass : inactiveClass
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </nav>
 
         {/* Utility Action Buttons */}
@@ -167,21 +196,28 @@ export function Header({
         </div>
       </div>
 
-      {/* Mobile 4-Tab Bar */}
-      <div className="md:hidden border-t border-slate-200/70 dark:border-slate-800/70 px-2 py-1.5 flex items-center justify-between gap-1 overflow-x-auto bg-white/95 dark:bg-[#060913]/95">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => onTabChange(tab.id)}
-            className={`flex-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-              activeTab === tab.id
-                ? 'bg-indigo-600 text-white'
-                : 'text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Mobile 6-Tab Bar */}
+      <div className="md:hidden border-t border-slate-200/70 dark:border-slate-800/70 px-2 py-1.5 flex items-center gap-1 overflow-x-auto bg-white/95 dark:bg-[#060913]/95">
+        {TABS.map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => onTabChange(tab.id)}
+              className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                isActive
+                  ? tab.id === 'exam'
+                    ? 'bg-red-800 text-white shadow-sm shadow-red-950/45'
+                    : 'bg-indigo-600 text-white'
+                  : tab.id === 'exam'
+                    ? 'text-red-800 dark:text-red-300'
+                    : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
     </header>
   );
