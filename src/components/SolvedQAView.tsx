@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Award, Check, Copy, Search } from 'lucide-react';
+import { Award, Check, Copy, Languages, Search } from 'lucide-react';
 import {
   APPLIED_PROBLEM_PROMPT,
   DOCTOR_COMPLETIONS,
@@ -26,6 +26,7 @@ export function SolvedQAView() {
   const [filter, setFilter] = useState<'all' | 'doctor' | number>('all');
   const [search, setSearch] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showArabicTrans, setShowArabicTrans] = useState(true);
 
   const allItems = useMemo<SolvedItem[]>(() => {
     const list: SolvedItem[] = [];
@@ -163,8 +164,24 @@ export function SolvedQAView() {
               مراجعة سريعة ومباشرة تضم جميع أسئلة الدكتور + كل أسئلة بنك المحاضرات (1–9) مع إجابتها النموذجية المظللة وزر النسخ الفوري.
             </p>
           </div>
-          <div className="text-sm font-mono-tabular font-bold text-indigo-600 dark:text-cyan-400">
-            {filteredItems.length} سؤال مجاب
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={() => {
+                playClick();
+                setShowArabicTrans((v) => !v);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
+                showArabicTrans
+                  ? 'bg-cyan-600 border-cyan-600 text-white'
+                  : 'surface-muted text-slate-700 dark:text-slate-200 hover:border-cyan-400'
+              }`}
+            >
+              <Languages className="w-3.5 h-3.5" />
+              <span>{showArabicTrans ? 'إخفاء ترجمة الأسئلة' : 'إظهار ترجمة الأسئلة بالعربي'}</span>
+            </button>
+            <div className="text-sm font-mono-tabular font-bold text-indigo-600 dark:text-cyan-400">
+              {filteredItems.length} سؤال مجاب
+            </div>
           </div>
         </div>
 
@@ -259,25 +276,28 @@ export function SolvedQAView() {
                 </button>
               </div>
 
-              <div className="space-y-1">
-                <h2 className="text-base sm:text-[17px] font-extrabold text-slate-900 dark:text-white leading-relaxed">
-                  {item.questionAr}
-                </h2>
-                <p dir="ltr" className="text-xs text-slate-500 dark:text-slate-400 text-right">
+              <div className="space-y-2">
+                <h2 dir="ltr" className="text-base sm:text-[17px] font-extrabold text-slate-900 dark:text-white leading-relaxed text-left">
                   {item.questionEn}
-                </p>
+                </h2>
+                {showArabicTrans && (
+                  <div className="rounded-lg bg-cyan-50/90 dark:bg-cyan-500/10 border border-cyan-500/30 px-3 py-2 text-xs sm:text-sm font-bold text-cyan-950 dark:text-cyan-200">
+                    <span className="text-[11px] opacity-75 ml-1.5">ترجمة السؤال:</span>
+                    {item.questionAr}
+                  </div>
+                )}
               </div>
 
-              {/* Highlighted Ready Answer Box */}
-              <div className="rounded-xl bg-emerald-50/90 dark:bg-emerald-500/12 border border-emerald-500/45 p-4 space-y-1.5">
+              {/* Highlighted Exact Bank Model Answer Box */}
+              <div className="rounded-xl bg-emerald-50/90 dark:bg-emerald-500/12 border border-emerald-500/45 p-4 space-y-2">
                 <div className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
-                  الإجابة النموذجية الجاهزة:
+                  الإجابة النموذجية (كما هي في البنك — يمكنك الإجابة عربي أو إنجليزي):
                 </div>
-                <p className="text-sm sm:text-[15px] font-bold text-emerald-950 dark:text-emerald-100 leading-relaxed whitespace-pre-line">
-                  {item.answerAr}
-                </p>
-                <p dir="ltr" className="text-xs text-emerald-800/85 dark:text-emerald-200/80 text-right leading-relaxed pt-1 border-t border-emerald-500/15">
+                <p dir="ltr" className="text-sm sm:text-[15px] font-bold text-emerald-950 dark:text-emerald-100 leading-relaxed text-left whitespace-pre-line">
                   {item.answerEn}
+                </p>
+                <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-200 leading-relaxed pt-2 border-t border-emerald-500/20 whitespace-pre-line">
+                  {item.answerAr}
                 </p>
               </div>
             </article>

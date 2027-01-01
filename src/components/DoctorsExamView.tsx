@@ -6,6 +6,7 @@ import {
   Eye,
   HelpCircle,
   KeyRound,
+  Languages,
   RotateCcw,
   RotateCw,
   Sliders,
@@ -69,6 +70,8 @@ export function DoctorsExamView({
   const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
   const [openHints, setOpenHints] = useState<Record<string, boolean>>({});
   const [showSteps, setShowSteps] = useState<boolean>(true);
+  const [showQTrans, setShowQTrans] = useState<boolean>(false);
+  const [showOptTrans, setShowOptTrans] = useState<boolean>(false);
   const [simRecords, setSimRecords] = useState<number>(50000);
   const [simKbPerRecord, setSimKbPerRecord] = useState<number>(2);
 
@@ -278,19 +281,39 @@ export function DoctorsExamView({
                 جميع الأسئلة حرفياً مع الحل التفاعلي والتصحيح الفوري، وبطاقات قلب ثلاثية الأبعاد للتعريفات، وحاسبة تفاعلية لمسألة قاعدة بيانات المتجر.
               </p>
               <div className="flex flex-wrap gap-2.5 pt-1">
-                <a
-                  href="#doc-a"
-                  onClick={() => playClick()}
-                  className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold shadow-md shadow-indigo-500/20"
+                <button
+                  onClick={() => {
+                    playClick();
+                    setShowQTrans((v) => !v);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                    showQTrans
+                      ? 'bg-cyan-600 border-cyan-600 text-white'
+                      : 'surface-muted text-slate-800 dark:text-slate-100 hover:border-cyan-400'
+                  }`}
                 >
-                  ابدأ الحل التفاعلي
-                </a>
+                  <Languages className="w-4 h-4" />
+                  <span>{showQTrans ? 'إخفاء ترجمة السؤال' : 'ترجمة السؤال بالعربي'}</span>
+                </button>
+                <button
+                  onClick={() => {
+                    playClick();
+                    setShowOptTrans((v) => !v);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                    showOptTrans
+                      ? 'bg-indigo-600 border-indigo-600 text-white'
+                      : 'surface-muted text-slate-800 dark:text-slate-100 hover:border-indigo-400'
+                  }`}
+                >
+                  <span>{showOptTrans ? 'إخفاء ترجمة الاختيارات' : 'ترجمة الاختيارات'}</span>
+                </button>
                 <button
                   onClick={() => {
                     playClick();
                     onJumpToSolved();
                   }}
-                  className="px-4 py-2.5 rounded-xl surface-muted text-slate-800 dark:text-slate-100 hover:border-indigo-400 text-sm font-bold cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold cursor-pointer"
                 >
                   عرضها مجابة مباشرة
                 </button>
@@ -481,14 +504,18 @@ export function DoctorsExamView({
             return (
               <div key={q.id} className="surface-panel rounded-2xl p-5 space-y-4">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-1">
+                  <div className="space-y-1.5 flex-1">
                     <span className="text-xs font-mono-tabular font-bold text-indigo-600 dark:text-cyan-400">
-                      سؤال {q.number}
+                      Question {q.number}
                     </span>
-                    <div className="text-[15px] font-bold text-slate-900 dark:text-white">{q.question.ar}</div>
-                    <div dir="ltr" className="text-xs text-slate-500 dark:text-slate-400 text-right">
+                    <div dir="ltr" className="text-[15px] font-extrabold text-slate-900 dark:text-white text-left">
                       {q.question.en}
                     </div>
+                    {showQTrans && (
+                      <div className="rounded-lg bg-cyan-50 dark:bg-cyan-500/10 border border-cyan-500/30 px-2.5 py-1.5 text-xs font-bold text-cyan-900 dark:text-cyan-200">
+                        ترجمة السؤال: {q.question.ar}
+                      </div>
+                    )}
                   </div>
                   <button
                     onClick={() => toggleHint(q.id)}
@@ -520,15 +547,19 @@ export function DoctorsExamView({
                       <button
                         key={opt.key}
                         onClick={() => handleSelectMcq(q.id, opt.key, q.correctKey)}
-                        className={`w-full text-right rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 transition-all cursor-pointer ${style}`}
+                        className={`w-full rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 transition-all cursor-pointer ${style}`}
                       >
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex items-center gap-2.5 flex-1 min-w-0">
                           <span className="font-mono-tabular font-extrabold text-xs uppercase w-6 h-6 rounded bg-white/60 dark:bg-slate-800 flex items-center justify-center shrink-0">
                             {opt.key.toUpperCase()}
                           </span>
-                          <div>
-                            <span className="text-sm font-bold">{opt.ar}</span>
-                            <span dir="ltr" className="text-xs opacity-70 mr-2">({opt.en})</span>
+                          <div className="flex-1 min-w-0 text-left">
+                            <div dir="ltr" className="text-sm font-bold text-left">{opt.en}</div>
+                            {showOptTrans && (
+                              <div dir="rtl" className="text-xs opacity-80 text-right border-t border-current/15 pt-0.5 mt-0.5">
+                                ترجمة الاختيار: {opt.ar}
+                              </div>
+                            )}
                           </div>
                         </div>
                         {showRight && <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />}
@@ -581,17 +612,19 @@ export function DoctorsExamView({
             return (
               <div key={item.id} className="surface-panel rounded-2xl p-5 space-y-3.5">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-1">
-                    <p className="text-base font-bold text-slate-900 dark:text-white">
-                      {item.number}. {item.before.ar}{' '}
+                  <div className="space-y-1.5 flex-1">
+                    <p dir="ltr" className="text-base font-extrabold text-slate-900 dark:text-white text-left">
+                      {item.number}. {item.before.en}{' '}
                       <span className="inline-block min-w-[90px] border-b-2 border-indigo-500 text-center text-indigo-600 dark:text-cyan-300 px-2">
-                        {entry.correct || entry.revealed ? item.canonicalAnswer.ar : entry.value || '......'}
+                        {entry.correct || entry.revealed ? item.canonicalAnswer.en : entry.value || '______'}
                       </span>
-                      {item.after.ar}
+                      {item.after.en}
                     </p>
-                    <p dir="ltr" className="text-xs text-slate-500 dark:text-slate-400 text-right">
-                      {item.before.en} ______ {item.after.en}
-                    </p>
+                    {showQTrans && (
+                      <div className="rounded-lg bg-cyan-50 dark:bg-cyan-500/10 border border-cyan-500/30 px-2.5 py-1.5 text-xs font-bold text-cyan-900 dark:text-cyan-200">
+                        ترجمة السؤال: {item.before.ar} ...... {item.after.ar}
+                      </div>
+                    )}
                   </div>
                   <button
                     onClick={() => toggleHint(item.id)}
@@ -684,13 +717,15 @@ export function DoctorsExamView({
             };
             return (
               <div key={item.id} className="surface-panel rounded-2xl p-5 space-y-3.5">
-                <div className="space-y-1">
-                  <div className="text-base font-bold text-slate-900 dark:text-white">
-                    {item.number}. {item.statement.ar}
+                <div className="space-y-1.5">
+                  <div dir="ltr" className="text-base font-extrabold text-slate-900 dark:text-white text-left">
+                    {item.number}. {item.statement.en}
                   </div>
-                  <div dir="ltr" className="text-xs text-slate-500 dark:text-slate-400 text-right">
-                    {item.statement.en}
-                  </div>
+                  {showQTrans && (
+                    <div className="rounded-lg bg-cyan-50 dark:bg-cyan-500/10 border border-cyan-500/30 px-2.5 py-1.5 text-xs font-bold text-cyan-900 dark:text-cyan-200">
+                      ترجمة السؤال: {item.statement.ar}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex gap-2.5">

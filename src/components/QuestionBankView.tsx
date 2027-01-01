@@ -10,6 +10,7 @@ import {
   EyeOff,
   FileText,
   Grid3X3,
+  Languages,
   Layers,
   Maximize2,
   Minimize2,
@@ -84,6 +85,12 @@ export function QuestionBankView({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [draftTexts, setDraftTexts] = useState<Record<string, string>>({});
   const [submittedResult, setSubmittedResult] = useState<boolean>(false);
+
+  // Translation toggles: English-first real exam mode!
+  const [showAllQTrans, setShowAllQTrans] = useState(false);
+  const [showAllOptTrans, setShowAllOptTrans] = useState(false);
+  const [cardQTransMap, setCardQTransMap] = useState<Record<string, boolean>>({});
+  const [cardOptTransMap, setCardOptTransMap] = useState<Record<string, boolean>>({});
 
   // Exam timer state
   const [timerRunning, setTimerRunning] = useState(false);
@@ -330,11 +337,31 @@ export function QuestionBankView({
     setSubmittedResult(false);
     setCardFlipped(false);
     if (nextMode === 'exam') {
+      // Simulate real English-only exam paper by default
+      setShowAllQTrans(false);
+      setShowAllOptTrans(false);
+      setCardQTransMap({});
+      setCardOptTransMap({});
       setSecondsLeft(examMinutes * 60);
       setTimerRunning(true);
     } else {
       setTimerRunning(false);
     }
+  };
+
+  const isCurrentQTransOpen = currentQ ? (showAllQTrans || !!cardQTransMap[currentQ.id]) : false;
+  const isCurrentOptTransOpen = currentQ ? (showAllOptTrans || !!cardOptTransMap[currentQ.id]) : false;
+
+  const toggleCurrentQTrans = () => {
+    if (!currentQ) return;
+    playClick();
+    setCardQTransMap((prev) => ({ ...prev, [currentQ.id]: !isCurrentQTransOpen }));
+  };
+
+  const toggleCurrentOptTrans = () => {
+    if (!currentQ) return;
+    playClick();
+    setCardOptTransMap((prev) => ({ ...prev, [currentQ.id]: !isCurrentOptTransOpen }));
   };
 
   const lectureObj = currentQ
@@ -492,10 +519,47 @@ export function QuestionBankView({
           </div>
         )}
 
-        {/* Secondary Quiet Bar */}
-        {!examHallMode && (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-            <div className="flex items-center gap-3">
+        {/* Secondary Quiet Bar + Global Arabic Translation Toggles */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-200/60 dark:border-slate-800/60">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 font-bold text-indigo-600 dark:text-cyan-400">
+              <Languages className="w-3.5 h-3.5" />
+              <span>محاكاة الامتحان الإنجليزي:</span>
+            </span>
+
+            <button
+              onClick={() => {
+                playClick();
+                setShowAllQTrans((v) => !v);
+                setCardQTransMap({});
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold transition-colors cursor-pointer ${
+                showAllQTrans
+                  ? 'bg-cyan-600 border-cyan-600 text-white'
+                  : 'surface-muted text-slate-700 dark:text-slate-200 hover:border-cyan-400'
+              }`}
+            >
+              <span>{showAllQTrans ? 'إخفاء ترجمة السؤال' : 'ترجمة السؤال بالعربي'}</span>
+            </button>
+
+            <button
+              onClick={() => {
+                playClick();
+                setShowAllOptTrans((v) => !v);
+                setCardOptTransMap({});
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold transition-colors cursor-pointer ${
+                showAllOptTrans
+                  ? 'bg-indigo-600 border-indigo-600 text-white'
+                  : 'surface-muted text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+              }`}
+            >
+              <span>{showAllOptTrans ? 'إخفاء ترجمة الاختيارات' : 'ترجمة الاختيارات'}</span>
+            </button>
+          </div>
+
+          {!examHallMode && (
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 onClick={() => {
                   playClick();
@@ -504,7 +568,7 @@ export function QuestionBankView({
                 className="inline-flex items-center gap-1 font-semibold hover:text-indigo-500 cursor-pointer"
               >
                 <Grid3X3 className="w-3.5 h-3.5" />
-                <span>{showMap ? 'إخفاء خريطة الأسئلة' : 'إظهار خريطة الأسئلة'}</span>
+                <span>{showMap ? 'إخفاء الخريطة' : 'إظهار الخريطة'}</span>
               </button>
               <button
                 onClick={() => {
@@ -514,7 +578,7 @@ export function QuestionBankView({
                 className="inline-flex items-center gap-1 font-semibold hover:text-indigo-500 cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span>عرض ملف PDF الأصلي</span>
+                <span>ملف PDF الأصلي</span>
               </button>
               <button
                 onClick={() => {
@@ -524,34 +588,34 @@ export function QuestionBankView({
                 className="inline-flex items-center gap-1 font-semibold hover:text-indigo-500 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>تصدير التقدم JSON</span>
+                <span>تصدير JSON</span>
               </button>
             </div>
+          )}
 
-            {mode === 'exam' && (
-              <div className="flex items-center gap-1.5">
-                <span>مدة المؤقت:</span>
-                {[15, 30, 45, 60].map((m) => (
-                  <button
-                    key={m}
-                    onClick={() => {
-                      playClick();
-                      setExamMinutes(m);
-                      setSecondsLeft(m * 60);
-                    }}
-                    className={`px-2 py-0.5 rounded font-mono-tabular font-bold cursor-pointer ${
-                      examMinutes === m
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800'
-                    }`}
-                  >
-                    {m}د
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+          {mode === 'exam' && (
+            <div className="flex items-center gap-1.5">
+              <span>مدة المؤقت:</span>
+              {[15, 30, 45, 60].map((m) => (
+                <button
+                  key={m}
+                  onClick={() => {
+                    playClick();
+                    setExamMinutes(m);
+                    setSecondsLeft(m * 60);
+                  }}
+                  className={`px-2 py-0.5 rounded font-mono-tabular font-bold cursor-pointer ${
+                    examMinutes === m
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-100 dark:bg-slate-800'
+                  }`}
+                >
+                  {m}د
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </section>
 
       {/* ==================== RESULTS DIAGNOSTIC PANEL ==================== */}
@@ -696,43 +760,55 @@ export function QuestionBankView({
                     }}
                     className={`flip-card-inner cursor-pointer ${cardFlipped ? 'is-flipped' : ''}`}
                   >
-                    {/* Front */}
+                    {/* Front (English First) */}
                     <div className="flip-card-face absolute inset-0 surface-panel-solid rounded-3xl p-6 sm:p-8 flex flex-col justify-between shadow-xl">
                       <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                         <span className="font-bold text-indigo-600 dark:text-cyan-400">
-                          المحاضرة {currentQ.lecture}: {lectureObj?.title.ar}
+                          Lecture {currentQ.lecture}: {lectureObj?.title.en}
                         </span>
                         <span className="inline-flex items-center gap-1 font-semibold">
                           <RotateCw className="w-3.5 h-3.5" /> اضغط أو Space للقلب
                         </span>
                       </div>
                       <div className="my-auto space-y-3 overflow-y-auto">
-                        <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-relaxed">
-                          {currentQ.prompt.ar}
-                        </h2>
-                        <p dir="ltr" className="text-sm text-slate-500 dark:text-slate-400 text-right">
+                        <h2 dir="ltr" className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white leading-relaxed text-left">
                           {currentQ.prompt.en}
-                        </p>
+                        </h2>
+                        {isCurrentQTransOpen && (
+                          <div className="rounded-xl bg-cyan-50 dark:bg-cyan-500/10 border border-cyan-500/30 px-3.5 py-2 text-sm font-bold text-cyan-900 dark:text-cyan-200">
+                            <span className="text-[11px] opacity-75 ml-1.5">ترجمة السؤال:</span>
+                            {currentQ.prompt.ar}
+                          </div>
+                        )}
                       </div>
-                      <div className="text-xs text-slate-400">
-                        استخدم الأسهم للتنقل · Space لقلب البطاقة
+                      <div className="flex items-center justify-between text-xs text-slate-400">
+                        <span>استخدم الأسهم للتنقل · Space للقلب</span>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleCurrentQTrans();
+                          }}
+                          className="text-cyan-600 dark:text-cyan-400 font-bold hover:underline cursor-pointer"
+                        >
+                          {isCurrentQTransOpen ? 'إخفاء الترجمة' : 'ترجمة السؤال بالعربي'}
+                        </button>
                       </div>
                     </div>
 
-                    {/* Back */}
+                    {/* Back (Exact PDF Bank Answer EN + AR) */}
                     <div className="flip-card-face flip-card-back absolute inset-0 rounded-3xl bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-400/50 p-6 sm:p-8 flex flex-col justify-between shadow-xl overflow-y-auto">
                       <div className="flex items-center justify-between text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                        <span>الإجابة النموذجية والشرح</span>
+                        <span>الإجابة النموذجية (مطابقة للبنك)</span>
                         <span className="inline-flex items-center gap-1">
                           <RotateCw className="w-3.5 h-3.5" /> العودة للسؤال
                         </span>
                       </div>
                       <div className="my-auto space-y-3 py-2">
-                        <p className="text-base sm:text-lg font-bold text-emerald-950 dark:text-emerald-100 leading-relaxed">
-                          {currentQ.answer.ar}
-                        </p>
-                        <p dir="ltr" className="text-sm text-emerald-800/90 dark:text-emerald-200/80 text-right leading-relaxed">
+                        <p dir="ltr" className="text-sm sm:text-base font-bold text-emerald-950 dark:text-emerald-100 text-left leading-relaxed">
                           {currentQ.answer.en}
+                        </p>
+                        <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-200 leading-relaxed pt-2 border-t border-emerald-500/20">
+                          {currentQ.answer.ar}
                         </p>
                       </div>
                       <div className="text-xs font-mono-tabular text-emerald-700 dark:text-emerald-300">
@@ -743,49 +819,87 @@ export function QuestionBankView({
                 </div>
               </div>
             ) : currentQ ? (
-              /* STANDARD QUESTION CARD (INSPIRED BY EXAM ROOM) */
+              /* ENGLISH-FIRST EXAM QUESTION CARD WITH ARABIC TRANSLATION BOXES */
               <TiltCard maxTilt={2.2} className="surface-panel-solid rounded-3xl p-5 sm:p-8 shadow-xl space-y-6">
                 {/* Question Card Header */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 dark:border-slate-800/80 pb-4">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2 text-xs font-bold">
-                      <span className="px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-cyan-300 font-mono-tabular">
-                        سؤال {currentQ.id}
-                      </span>
-                      <span className="text-slate-500 dark:text-slate-400">
-                        المحاضرة {currentQ.lecture}: {lectureObj?.title.ar}
-                      </span>
-                      <span className="opacity-40">·</span>
-                      <span className="text-slate-500 dark:text-slate-400">
-                        {TYPE_OPTIONS.find((t) => t.id === currentQ.type)?.label}
-                      </span>
-                    </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                    <span className="px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-cyan-300 font-mono-tabular">
+                      Q{currentQ.id}
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      المحاضرة {currentQ.lecture}: {lectureObj?.title.ar}
+                    </span>
+                    <span className="opacity-40">·</span>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {TYPE_OPTIONS.find((t) => t.id === currentQ.type)?.label}
+                    </span>
                   </div>
 
-                  <button
-                    onClick={() => toggleBookmark(currentQ.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
-                      bookmarkSet.has(currentQ.id)
-                        ? 'bg-amber-500 border-amber-500 text-white'
-                        : 'surface-muted text-slate-700 dark:text-slate-200 hover:border-amber-400'
-                    }`}
-                  >
-                    <Bookmark className={`w-3.5 h-3.5 ${bookmarkSet.has(currentQ.id) ? 'fill-current' : ''}`} />
-                    <span>{bookmarkSet.has(currentQ.id) ? 'معلّم للمراجعة' : 'علّم للمراجعة'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      onClick={toggleCurrentQTrans}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                        isCurrentQTransOpen
+                          ? 'bg-cyan-600 border-cyan-600 text-white'
+                          : 'surface-muted text-slate-700 dark:text-slate-200 hover:border-cyan-400'
+                      }`}
+                    >
+                      <Languages className="w-3.5 h-3.5" />
+                      <span>{isCurrentQTransOpen ? 'إخفاء ترجمة السؤال' : 'ترجمة السؤال'}</span>
+                    </button>
+
+                    {currentQ.type === 'mcq' && (
+                      <button
+                        onClick={toggleCurrentOptTrans}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                          isCurrentOptTransOpen
+                            ? 'bg-indigo-600 border-indigo-600 text-white'
+                            : 'surface-muted text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+                        }`}
+                      >
+                        <span>{isCurrentOptTransOpen ? 'إخفاء ترجمة الاختيارات' : 'ترجمة الاختيارات'}</span>
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() => toggleBookmark(currentQ.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                        bookmarkSet.has(currentQ.id)
+                          ? 'bg-amber-500 border-amber-500 text-white'
+                          : 'surface-muted text-slate-700 dark:text-slate-200 hover:border-amber-400'
+                      }`}
+                    >
+                      <Bookmark className={`w-3.5 h-3.5 ${bookmarkSet.has(currentQ.id) ? 'fill-current' : ''}`} />
+                      <span>{bookmarkSet.has(currentQ.id) ? 'معلّم' : 'علّم للمراجعة'}</span>
+                    </button>
+                  </div>
                 </div>
 
-                {/* Question Text (Arabic Primary + English Term Reference) */}
-                <div className="space-y-2">
-                  <h2 className="text-lg sm:text-[1.35rem] font-extrabold text-slate-900 dark:text-white leading-relaxed">
-                    {currentQ.prompt.ar}
-                  </h2>
-                  <p dir="ltr" className="text-sm text-slate-500 dark:text-slate-400 text-right leading-relaxed">
-                    {currentQ.prompt.en}
-                  </p>
+                {/* Primary ENGLISH Question + Dedicated Toggleable Arabic Translation Box */}
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-bold text-indigo-600 dark:text-cyan-400 font-mono-tabular text-left" dir="ltr">
+                      EXAM QUESTION (ENGLISH)
+                    </div>
+                    <h2 dir="ltr" className="text-lg sm:text-[1.4rem] font-extrabold text-slate-900 dark:text-white leading-relaxed text-left">
+                      {currentQ.prompt.en}
+                    </h2>
+                  </div>
+
+                  {isCurrentQTransOpen && (
+                    <div className="rounded-2xl bg-cyan-50/90 dark:bg-cyan-500/10 border border-cyan-500/35 px-4 py-3 space-y-1">
+                      <div className="text-[11px] font-extrabold text-cyan-700 dark:text-cyan-300">
+                        ترجمة السؤال بالعربي
+                      </div>
+                      <p className="text-sm sm:text-[15px] font-bold text-slate-900 dark:text-slate-100 leading-relaxed">
+                        {currentQ.prompt.ar}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
-                {/* Options: MCQ */}
+                {/* Options: MCQ (English Primary + Optional Toggleable Arabic Translation) */}
                 {currentQ.type === 'mcq' && currentQ.options && (
                   <div className="space-y-2.5">
                     {currentQ.options.map((opt) => {
@@ -812,9 +926,9 @@ export function QuestionBankView({
                         <button
                           key={opt.key}
                           onClick={() => handleSelectMcq(currentQ, opt.key)}
-                          className={`w-full text-right rounded-2xl border px-4 py-3.5 transition-all flex items-center justify-between gap-3 cursor-pointer ${btnStyle}`}
+                          className={`w-full rounded-2xl border px-4 py-3.5 transition-all flex items-center justify-between gap-3 cursor-pointer ${btnStyle}`}
                         >
-                          <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
                             <span
                               className={`w-8 h-8 rounded-lg font-mono-tabular font-extrabold text-sm flex items-center justify-center shrink-0 border ${
                                 !showFeedback && isSelected
@@ -828,11 +942,15 @@ export function QuestionBankView({
                             >
                               {AR_LETTER[opt.key]}
                             </span>
-                            <div className="space-y-0.5 min-w-0">
-                              <div className="text-sm sm:text-[15px] font-bold">{opt.ar}</div>
-                              <div dir="ltr" className="text-xs opacity-75 text-right truncate">
+                            <div className="space-y-1 min-w-0 flex-1 text-left">
+                              <div dir="ltr" className="text-sm sm:text-[15px] font-bold text-left leading-snug">
                                 {opt.en}
                               </div>
+                              {isCurrentOptTransOpen && (
+                                <div dir="rtl" className="text-xs sm:text-[13px] font-semibold opacity-85 text-right border-t border-current/15 pt-1">
+                                  ترجمة الاختيار: {opt.ar}
+                                </div>
+                              )}
                             </div>
                           </div>
 
@@ -852,8 +970,8 @@ export function QuestionBankView({
                 {currentQ.type === 'tf' && (
                   <div className="grid sm:grid-cols-2 gap-3">
                     {[
-                      { val: true, label: 'صح (True)', code: 'T' },
-                      { val: false, label: 'خطأ (False)', code: 'F' },
+                      { val: true, label: 'True', ar: 'صح', code: 'T' },
+                      { val: false, label: 'False', ar: 'خطأ', code: 'F' },
                     ].map((choice) => {
                       const picked = progress.tfAnswers[currentQ.id];
                       const isSelected = picked === choice.val;
@@ -881,7 +999,10 @@ export function QuestionBankView({
                             <span className="w-8 h-8 rounded-lg font-mono-tabular font-extrabold flex items-center justify-center bg-white/10 border border-current/20">
                               {choice.code}
                             </span>
-                            <span>{choice.label}</span>
+                            <span dir="ltr" className="font-extrabold">{choice.label}</span>
+                            {isCurrentOptTransOpen && (
+                              <span className="text-xs opacity-80">({choice.ar})</span>
+                            )}
                           </div>
                           {showFeedback && isRight && <CheckCircle2 className="w-5 h-5 text-emerald-500" />}
                           {showFeedback && isSelected && !isRight && <XCircle className="w-5 h-5 text-rose-500" />}
@@ -891,16 +1012,19 @@ export function QuestionBankView({
                   </div>
                 )}
 
-                {/* Short Answer / Essay Area */}
+                {/* Short Answer / Essay Area (Answer in Arabic or English, Exact Bank Model Answer) */}
                 {(currentQ.type === 'short' || currentQ.type === 'essay') && (
                   <div className="space-y-3">
+                    <div className="text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-xl px-3.5 py-2">
+                      ملاحظة: السؤال في الامتحان يأتي بالإنجليزي — يمكنك كتابة إجابتك <strong>بالعربي أو بالإنجليزي</strong> بحرية.
+                    </div>
                     <textarea
                       rows={currentQ.type === 'essay' ? 4 : 2}
                       value={draftTexts[currentQ.id] || ''}
                       onChange={(e) =>
                         setDraftTexts((prev) => ({ ...prev, [currentQ.id]: e.target.value }))
                       }
-                      placeholder="اكتب إجابتك هنا للمراجعة ثم قارنها بالإجابة النموذجية..."
+                      placeholder="اكتب إجابتك بالعربي أو الإنجليزي ثم قارنها بنص الإجابة النموذجية في البنك..."
                       className="w-full rounded-2xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 resize-none"
                     />
                     <div className="flex flex-wrap items-center gap-2">
@@ -914,7 +1038,7 @@ export function QuestionBankView({
                           <Eye className="w-4 h-4" />
                         )}
                         <span>
-                          {revealedSet.has(currentQ.id) ? 'إخفاء الإجابة النموذجية' : 'إظهار الإجابة النموذجية'}
+                          {revealedSet.has(currentQ.id) ? 'إخفاء الإجابة النموذجية' : 'إظهار الإجابة كما هي في البنك'}
                         </span>
                       </button>
                       <button
@@ -932,7 +1056,7 @@ export function QuestionBankView({
                   </div>
                 )}
 
-                {/* INSTANT GREEN / RED EXPLANATION BOX */}
+                {/* INSTANT GREEN / RED EXPLANATION BOX (EXACT BANK TEXT EN + AR) */}
                 {(() => {
                   const isObj = currentQ.type === 'mcq' || currentQ.type === 'tf';
                   const pickedMcq = progress.mcqAnswers[currentQ.id];
@@ -956,37 +1080,37 @@ export function QuestionBankView({
                       : 'bg-rose-50 dark:bg-rose-500/12 border-rose-500/60 text-rose-950 dark:text-rose-100';
 
                   return (
-                    <div className={`rounded-2xl border p-4 sm:p-5 space-y-2 ${boxTone}`}>
+                    <div className={`rounded-2xl border p-4 sm:p-5 space-y-2.5 ${boxTone}`}>
                       <div className="flex items-center gap-2 text-sm font-extrabold">
                         {!isObj ? (
                           <>
                             <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
-                            <span>الإجابة النموذجية والشرح المبسط:</span>
+                            <span>الإجابة النموذجية (كما هي في البنك):</span>
                           </>
                         ) : isRight ? (
                           <>
                             <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
-                            <span>إجابة صحيحة! أحسنت</span>
+                            <span>Correct! إجابة صحيحة</span>
                           </>
                         ) : (
                           <>
                             <XCircle className="w-5 h-5 text-rose-500 shrink-0" />
                             <span>
-                              إجابة غير صحيحة — الإجابة الصحيحة هي{' '}
+                              إجابة غير صحيحة — الإجابة الصحيحة:{' '}
                               {currentQ.type === 'mcq'
                                 ? AR_LETTER[currentQ.correctOption || 'a']
                                 : currentQ.correctBoolean
-                                  ? 'صح (True)'
-                                  : 'خطأ (False)'}
+                                  ? 'True (صح)'
+                                  : 'False (خطأ)'}
                             </span>
                           </>
                         )}
                       </div>
-                      <p className="text-sm sm:text-[15px] leading-relaxed font-medium">
-                        {currentQ.answer.ar}
-                      </p>
-                      <p dir="ltr" className="text-xs opacity-80 text-right leading-relaxed pt-1 border-t border-current/15">
+                      <p dir="ltr" className="text-sm sm:text-[15px] leading-relaxed font-bold text-left">
                         {currentQ.answer.en}
+                      </p>
+                      <p className="text-sm leading-relaxed font-medium pt-2 border-t border-current/15">
+                        {currentQ.answer.ar}
                       </p>
                     </div>
                   );
