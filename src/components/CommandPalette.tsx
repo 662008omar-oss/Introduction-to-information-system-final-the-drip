@@ -110,6 +110,16 @@ export function CommandPalette({
         },
       },
       {
+        id: 'nav-grader',
+        group: 'التنقل السريع',
+        title: 'المصحح الآلي للامتحانات',
+        subtitle: 'تصحيح صارم للموضوعي وتقييم ذكي للمقالي مقارنةً بإجابة النموذج',
+        action: () => {
+          onNavigateTab('grader');
+          onClose();
+        },
+      },
+      {
         id: 'pref-theme',
         group: 'الإعدادات',
         title: theme === 'dark' ? 'التبديل إلى الوضع الفاتح' : 'التبديل إلى الوضع الداكن',

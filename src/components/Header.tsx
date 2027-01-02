@@ -27,9 +27,10 @@ const TABS: { id: AppTab; label: string }[] = [
   { id: 'bank', label: 'بنك الأسئلة' },
   { id: 'doctor', label: 'أسئلة الدكتور' },
   { id: 'doctor-pdf', label: 'PDF الدكتور' },
-  { id: 'solved', label: 'الأسئلة المجابة' },
+  { id: 'solved', label: 'المجابة' },
   { id: 'summary', label: 'الملخص' },
   { id: 'exam', label: 'الامتحان' },
+  { id: 'grader', label: 'المصحح' },
 ];
 
 export function Header({
@@ -86,7 +87,7 @@ export function Header({
           </span>
         </button>
 
-        {/* 6 Main Tabs */}
+        {/* 7 Main Tabs */}
         <nav
           aria-label="الأقسام الرئيسية"
           className="hidden md:flex items-center gap-0.5 lg:gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 shrink-0"
@@ -196,7 +197,7 @@ export function Header({
         </div>
       </div>
 
-      {/* Mobile 6-Tab Bar */}
+      {/* Mobile 7-Tab Bar */}
       <div className="md:hidden border-t border-slate-200/70 dark:border-slate-800/70 px-2 py-1.5 flex items-center gap-1 overflow-x-auto bg-white/95 dark:bg-[#060913]/95">
         {TABS.map((tab) => {
           const isActive = activeTab === tab.id;

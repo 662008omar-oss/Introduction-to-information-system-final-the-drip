@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AutoGraderView } from './components/AutoGraderView';
 import { CommandPalette } from './components/CommandPalette';
 import { ConstellationCanvas } from './components/ConstellationCanvas';
 import { DoctorsExamView } from './components/DoctorsExamView';
@@ -210,6 +211,8 @@ export default function App() {
             onToggleSound={handleToggleSound}
           />
         )}
+
+        {activeTab === 'grader' && <AutoGraderView />}
       </main>
 
       {/* Quiet Footer */}
